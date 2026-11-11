@@ -1,0 +1,288 @@
+"""Motore alternativo: WhatsApp Web in Chromium headless, guidato da Playwright.
+
+Usa il client web ufficiale invece di una libreria di protocollo.
+- Lettura: uno script iniettato nella pagina legge ogni pochi secondi le
+  collezioni interne di WhatsApp Web (le stesse usate da whatsapp-web.js)
+  e passa a Python i messaggi nuovi.
+- Invio: apre l'URL pubblico web.whatsapp.com/send?phone=… e preme Invio.
+  Solo verso numeri: l'invio ai gruppi non è supportato da questo motore.
+- Abbinamento: codice a 8 cifre (se c'è il numero) oppure QR nel log e
+  in /data/qr.png.
+
+I moduli interni di WhatsApp Web non sono pubblici e cambiano: questo
+motore è più fragile e pesante (~400-700 MB di RAM) di quello neonize.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import threading
+import time
+from urllib.parse import quote
+
+from .config import Config, normalize_recipient, only_digits
+from .store import Store
+
+log = logging.getLogger("wamcp.browser")
+
+WA_URL = "https://web.whatsapp.com/"
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+CHROMIUM_ARGS = [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-gpu",
+    "--disable-extensions",
+    "--no-first-run",
+    "--js-flags=--max-old-space-size=256",
+]
+POLL_SECONDS = 4
+
+# Eseguito in ogni caricamento della pagina. Legge i messaggi dalle
+# collezioni interne e li passa a Python tramite window.__wamcpPush.
+INIT_JS = r"""
+(() => {
+  if (window.__wamcpStarted) return;
+  window.__wamcpStarted = true;
+  window.__wamcpReady = false;
+  const seen = new Set();
+  const mod = (name) => { try { return window.require(name); } catch (e) { return null; } };
+  const ser = (w) => !w ? '' : (w._serialized || (w.user && w.server ? w.user + '@' + w.server : String(w)));
+  async function tick() {
+    const C = mod('WAWebCollections');
+    if (!C || !C.Msg || !C.Chat) { window.__wamcpReady = false; return; }
+    window.__wamcpReady = true;
+    const out = [];
+    for (const m of C.Msg.getModelsArray()) {
+      if (!m || !m.id) continue;
+      const key = ser(m.id);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      if (m.isNotification) continue;
+      let chatId = ser(m.id.remote);
+      const chat = C.Chat.get(m.id.remote);
+      const isGroup = chatId.endsWith('@g.us');
+      if (!isGroup && chatId.endsWith('@lid') && chat && chat.contact) {
+        const pn = ser(chat.contact.phoneNumber);
+        if (pn.endsWith('@c.us')) chatId = pn;
+      }
+      const sender = m.senderObj || {};
+      out.push({
+        id: m.id.id, chat: chatId, isGroup, fromMe: !!m.id.fromMe,
+        chatName: chat ? (chat.name || chat.formattedTitle || '') : '',
+        sender: ser(sender.phoneNumber) || ser(m.author || m.from),
+        senderName: sender.name || sender.pushname || m.notifyName || '',
+        t: m.t || 0, type: m.type || '', body: m.type === 'chat' ? (m.body || '') : (m.caption || ''),
+        fileName: m.filename || ''
+      });
+    }
+    if (out.length) await window.__wamcpPush(JSON.stringify(out));
+  }
+  setInterval(() => { tick().catch(e => console.warn('wamcp', e)); }, %POLL_MS%);
+})();
+""".replace("%POLL_MS%", str(POLL_SECONDS * 1000))
+
+_TYPE_LABEL = {
+    "image": "[immagine]",
+    "video": "[video]",
+    "ptt": "[messaggio vocale]",
+    "audio": "[audio]",
+    "document": "[documento]",
+    "sticker": "[sticker]",
+    "location": "[posizione]",
+    "vcard": "[contatto]",
+    "multi_vcard": "[contatti]",
+    "poll_creation": "[sondaggio]",
+}
+
+
+def browser_text(d: dict) -> str:
+    """Testo da salvare per un messaggio letto da WhatsApp Web ('' = da ignorare)."""
+    t = d.get("type", "")
+    if t == "chat":
+        return d.get("body", "") or ""
+    label = _TYPE_LABEL.get(t)
+    if not label:
+        return ""  # notifiche, messaggi eliminati, reazioni, ...
+    extra = d.get("body") or (d.get("fileName") if t == "document" else "")
+    return f"{label} {extra}".strip()
+
+
+class BrowserWhatsApp:
+    def __init__(self, cfg: Config, store: Store):
+        self.cfg = cfg
+        self.store = store
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._page = None
+        self._ready = False
+        self._send_lock: asyncio.Lock | None = None
+
+    # ---------------------------------------------------------------- avvio
+
+    def start(self) -> None:
+        threading.Thread(target=self._thread, name="whatsapp-browser", daemon=True).start()
+
+    def _thread(self) -> None:
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
+        while True:
+            try:
+                self._loop.run_until_complete(self._main())
+            except Exception:
+                log.exception("Browser terminato, riavvio tra 30 secondi")
+            self._ready = False
+            time.sleep(30)
+
+    async def _main(self) -> None:
+        from playwright.async_api import async_playwright
+
+        self._send_lock = asyncio.Lock()
+        profile = self.cfg.data_dir / "browser"
+        profile.mkdir(parents=True, exist_ok=True)
+        async with async_playwright() as p:
+            ctx = await p.chromium.launch_persistent_context(
+                str(profile),
+                headless=True,
+                user_agent=USER_AGENT,
+                locale="en-US",
+                viewport={"width": 1280, "height": 900},
+                args=CHROMIUM_ARGS,
+            )
+            page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            self._page = page
+            await page.expose_function("__wamcpPush", self._on_batch)
+            await page.add_init_script(INIT_JS)
+            await page.goto(WA_URL, wait_until="domcontentloaded")
+            log.info("WhatsApp Web aperto, in attesa di collegamento...")
+            await self._watch(page)
+
+    async def _watch(self, page) -> None:
+        """Gestisce l'abbinamento e controlla che la pagina resti viva."""
+        last_qr = ""
+        code_shown = False
+        attempts = 0
+        while True:
+            ready = bool(await page.evaluate("window.__wamcpReady === true"))
+            if ready != self._ready:
+                self._ready = ready
+                log.info("Connesso a WhatsApp Web" if ready else "WhatsApp Web non pronto")
+            if not ready and not code_shown:
+                if self.cfg.phone_number and attempts < 2 and await page.query_selector("div[data-ref]"):
+                    attempts += 1
+                    code_shown = await self._try_pair_with_code(page)
+                if not code_shown:
+                    last_qr = await self._show_qr(page, last_qr)
+            await asyncio.sleep(POLL_SECONDS)
+
+    async def _show_qr(self, page, last: str) -> str:
+        el = await page.query_selector("div[data-ref]")
+        if not el:
+            return last
+        ref = await el.get_attribute("data-ref") or ""
+        if ref and ref != last:
+            await el.screenshot(path=str(self.cfg.data_dir / "qr.png"))
+            log.warning("Inquadra il QR da WhatsApp > Dispositivi collegati (salvato anche in %s/qr.png)",
+                        self.cfg.data_dir)
+            try:
+                import io
+
+                import qrcode
+
+                qr = qrcode.QRCode(border=1)
+                qr.add_data(ref)
+                buf = io.StringIO()
+                qr.print_ascii(out=buf, invert=True)
+                log.warning("\n%s", buf.getvalue())
+            except ImportError:
+                pass
+        return ref
+
+    async def _try_pair_with_code(self, page) -> bool:
+        """Abbinamento con codice: segue l'interfaccia di WhatsApp Web (in inglese)."""
+        try:
+            link = page.get_by_text("Log in with phone number", exact=False)
+            if not await link.count():
+                return False
+            await link.first.click()
+            box = page.locator("input[type='text'], input[aria-label*='phone' i]").first
+            await box.wait_for(timeout=15000)
+            await box.fill("+" + self.cfg.phone_number)
+            await page.get_by_role("button", name="Next").click()
+            code_el = page.locator("[data-link-code]").first
+            await code_el.wait_for(timeout=20000)
+            code = await code_el.get_attribute("data-link-code") or await code_el.inner_text()
+            code = code.replace(",", "").replace("\n", "")
+            bar = "=" * 56
+            log.warning(
+                "\n%s\n  CODICE DI ABBINAMENTO: %s\n"
+                "  WhatsApp > Dispositivi collegati > Collega un dispositivo\n"
+                "  > Collega con numero di telefono, poi inserisci il codice\n%s",
+                bar, code, bar,
+            )
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("Abbinamento con codice non riuscito (%s): uso il QR", e)
+            await page.goto(WA_URL, wait_until="domcontentloaded")
+            return False
+
+    # -------------------------------------------------------------- lettura
+
+    async def _on_batch(self, payload: str) -> None:
+        cutoff = int(time.time()) - self.cfg.retention_days * 86400
+        saved = 0
+        for d in json.loads(payload):
+            try:
+                text = browser_text(d)
+                ts = int(d.get("t") or 0)
+                if not text or ts < cutoff:
+                    continue
+                from_me = bool(d.get("fromMe"))
+                self.store.save_message(
+                    chat_jid=normalize_recipient(d["chat"]),
+                    msg_id=str(d["id"]),
+                    text=text,
+                    ts=ts,
+                    from_me=from_me,
+                    sender=normalize_recipient(d.get("sender", "")),
+                    sender_name="io" if from_me else (d.get("senderName") or d.get("sender", "").split("@")[0]),
+                    chat_name=d.get("chatName", ""),
+                    is_group=bool(d.get("isGroup")),
+                )
+                saved += 1
+            except Exception:
+                log.exception("Messaggio non salvato")
+        if saved:
+            log.debug("Salvati %d messaggi", saved)
+
+    # ---------------------------------------------------------------- invio
+
+    def status(self) -> dict:
+        return {"connected": self._ready, "logged_out": False}
+
+    def send(self, to_jid: str, text: str) -> str:
+        if not to_jid.endswith("@s.whatsapp.net"):
+            raise RuntimeError("il motore browser invia solo a numeri, non ai gruppi")
+        if not self._ready or self._loop is None:
+            raise RuntimeError("non connesso a WhatsApp Web")
+        fut = asyncio.run_coroutine_threadsafe(self._send(only_digits(to_jid), text), self._loop)
+        return fut.result(timeout=90)
+
+    async def _send(self, phone: str, text: str) -> str:
+        assert self._send_lock is not None
+        async with self._send_lock:
+            page = self._page
+            await page.goto(f"{WA_URL}send?phone={phone}&text={quote(text)}", wait_until="domcontentloaded")
+            box = page.locator("footer div[contenteditable='true']").first
+            await box.wait_for(timeout=45000)
+            await page.wait_for_timeout(1000)
+            await box.press("Enter")
+            await page.wait_for_timeout(3000)
+            remaining = (await box.inner_text()).strip()
+            if remaining:
+                raise RuntimeError("il messaggio sembra non essere partito")
+            # Il messaggio inviato viene salvato dal lettore come gli altri.
+            return f"browser-{time.time_ns()}"

@@ -1,0 +1,36 @@
+name: WhatsApp MCP (browser)
+version: "0.2.0"
+slug: whatsapp_mcp_browser
+description: Come WhatsApp MCP ma usa WhatsApp Web in Chromium (Playwright). Più pesante, ~400-700 MB di RAM
+url: https://github.com/psummo/whatsapp-mcp
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+# Porta non esposta sull'host: la raggiunge l'add-on Cloudflared
+# tramite la rete interna (http://local-whatsapp-mcp-browser:8099).
+ports:
+  8099/tcp: null
+ports_description:
+  8099/tcp: Server MCP (lasciare vuoto, usare il tunnel)
+options:
+  phone_number: ""
+  mcp_token: ""
+  send_enabled: true
+  allowed_recipients: []
+  max_sends_per_hour: 5
+  retention_days: 7
+  max_messages_per_chat: 300
+  log_level: INFO
+schema:
+  phone_number: str?
+  mcp_token: password
+  send_enabled: bool
+  allowed_recipients:
+    - str
+  max_sends_per_hour: int(0,60)
+  retention_days: int(1,90)
+  max_messages_per_chat: int(10,5000)
+  log_level: list(DEBUG|INFO|WARNING|ERROR)

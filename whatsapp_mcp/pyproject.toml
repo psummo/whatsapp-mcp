@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "whatsapp-mcp"
+version = "0.2.0"
+description = "Server MCP per leggere e inviare messaggi WhatsApp da un assistente AI"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.3,<3",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+# Motore leggero: binding Python di whatsmeow
+neonize = ["neonize>=0.4.3,<0.5"]
+# Motore browser: WhatsApp Web in Chromium (poi: playwright install chromium)
+browser = ["playwright>=1.48,<2", "qrcode>=7.4"]
+
+[project.scripts]
+whatsapp-mcp = "wamcp.__main__:main"
+
+[tool.setuptools]
+packages = ["wamcp"]

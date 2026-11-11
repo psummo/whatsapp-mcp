@@ -1,0 +1,58 @@
+"""Avvio: whatsapp-mcp (oppure python -m wamcp)."""
+
+from __future__ import annotations
+
+import logging
+import sys
+import threading
+
+import uvicorn
+
+from .config import load_config
+from .server import build_app
+from .store import Store
+from .wa import WhatsApp
+
+
+def _retention_loop(store: Store, days: int, log: logging.Logger) -> None:
+    stop = threading.Event()
+    while True:
+        removed = store.purge_older_than(days)
+        if removed:
+            log.info("Retention: eliminati %d messaggi più vecchi di %d giorni", removed, days)
+        stop.wait(3600)
+
+
+def main() -> None:
+    cfg = load_config()
+    logging.basicConfig(
+        level=getattr(logging, cfg.log_level, logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    log = logging.getLogger("wamcp")
+
+    if len(cfg.mcp_token) < 24:
+        sys.exit("MCP_TOKEN mancante o troppo corto (minimo 24 caratteri casuali).")
+    if cfg.send_enabled and not cfg.allowed_recipients:
+        log.warning("Nessun destinatario consentito: l'invio è di fatto disattivato.")
+
+    store = Store(cfg.messages_db, cfg.max_messages_per_chat)
+    if cfg.backend == "browser":
+        from .browser import BrowserWhatsApp
+
+        wa = BrowserWhatsApp(cfg, store)
+    else:
+        wa = WhatsApp(cfg, store)
+    log.info("Motore WhatsApp: %s", cfg.backend)
+    wa.start()
+    threading.Thread(target=_retention_loop, args=(store, cfg.retention_days, log), daemon=True).start()
+
+    log.info(
+        "Server MCP su %s:%d/mcp, destinatari consentiti: %d",
+        cfg.host, cfg.port, len(cfg.allowed_recipients),
+    )
+    uvicorn.run(build_app(cfg, store, wa), host=cfg.host, port=cfg.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

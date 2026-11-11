@@ -1,0 +1,38 @@
+# Uso senza Home Assistant:
+#   cp .env.example .env                                  # poi compila i valori
+#   docker compose up -d whatsapp-mcp                     # motore neonize
+#   docker compose --profile browser up -d whatsapp-mcp-browser   # motore browser
+#   docker compose --profile tunnel up -d                 # aggiunge Cloudflare Tunnel
+#   docker compose logs -f                                # codice di abbinamento
+#
+# Il tunnel va configurato nella dashboard Cloudflare verso
+# http://whatsapp-mcp:8099 (o http://whatsapp-mcp-browser:8099).
+
+services:
+  whatsapp-mcp:
+    build: ./whatsapp_mcp
+    env_file: .env
+    volumes:
+      - ./data/neonize:/data
+    ports:
+      - "127.0.0.1:8099:8099"   # solo locale, per prove
+    restart: unless-stopped
+
+  whatsapp-mcp-browser:
+    build: ./whatsapp_mcp_browser
+    env_file: .env
+    volumes:
+      - ./data/browser:/data
+    ports:
+      - "127.0.0.1:8098:8099"
+    shm_size: "256mb"
+    restart: unless-stopped
+    profiles: ["browser"]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    restart: unless-stopped
+    profiles: ["tunnel"]

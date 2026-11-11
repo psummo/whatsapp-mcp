@@ -1,0 +1,22 @@
+configuration:
+  phone_number:
+    name: Numero di telefono
+    description: Il tuo numero con prefisso, solo cifre (es. 393331234567). Serve per l'abbinamento con codice; se vuoto viene mostrato un QR nel log.
+  mcp_token:
+    name: Token MCP
+    description: Segreto di almeno 24 caratteri casuali. Chi lo conosce può leggere i tuoi messaggi.
+  send_enabled:
+    name: Invio abilitato
+    description: Se disattivato, il server espone solo strumenti di lettura.
+  allowed_recipients:
+    name: Destinatari consentiti
+    description: Numeri (393331234567) o id di gruppo (...@g.us) a cui si può scrivere. Lista vuota = nessun invio.
+  max_sends_per_hour:
+    name: Invii massimi all'ora
+  retention_days:
+    name: Giorni di conservazione
+    description: I messaggi più vecchi vengono cancellati.
+  max_messages_per_chat:
+    name: Messaggi massimi per chat
+  log_level:
+    name: Livello di log
