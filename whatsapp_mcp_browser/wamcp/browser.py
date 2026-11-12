@@ -128,8 +128,20 @@ async ([maxChats, days]) => {
         const o = oldest(chat);
         if (o && o < cutoff) break;
         const before = chat.msgs.length;
-        try { await L.loadEarlierMsgs(chat); }
-        catch (e1) { await L.loadEarlierMsgs(chat, chat.msgs); }
+        const modes = [
+          () => L.loadEarlierMsgs(chat.msgs),
+          () => L.loadEarlierMsgs(chat),
+          () => L.loadEarlierMsgs(chat, chat.msgs),
+          () => L.loadEarlierMsgs(chat.msgs, chat),
+        ];
+        const order = window.__wamcpMode >= 0 ? [window.__wamcpMode] : modes.map((_, i) => i);
+        let lastErr = null, ok = false;
+        for (const i of order) {
+          try { await modes[i](); window.__wamcpMode = i; ok = true; break; }
+          catch (e) { lastErr = e; }
+        }
+        if (!ok) throw lastErr;
+        note = 'modo=' + window.__wamcpMode;
         rounds++;
         if (chat.msgs.length <= before) break;
       }
