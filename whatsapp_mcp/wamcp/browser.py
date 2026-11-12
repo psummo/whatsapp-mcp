@@ -259,6 +259,8 @@ class BrowserWhatsApp:
         cutoff = int(time.time()) - self.cfg.retention_days * 86400
         saved = 0
         for d in json.loads(payload):
+            if str(d.get("chat", "")).startswith("status@"):
+                continue  # stati WhatsApp: non sono conversazioni
             try:
                 text = browser_text(d)
                 ts = int(d.get("t") or 0)
