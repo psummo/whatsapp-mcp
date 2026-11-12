@@ -128,22 +128,12 @@ async ([maxChats, days]) => {
         const o = oldest(chat);
         if (o && o < cutoff) break;
         const before = chat.msgs.length;
-        const modes = [
-          () => L.loadEarlierMsgs(chat.msgs),
-          () => L.loadEarlierMsgs(chat),
-          () => L.loadEarlierMsgs(chat, chat.msgs),
-          () => L.loadEarlierMsgs(chat.msgs, chat),
-        ];
-        const order = window.__wamcpMode >= 0 ? [window.__wamcpMode] : modes.map((_, i) => i);
-        let lastErr = null, ok = false;
-        for (const i of order) {
-          try { await modes[i](); window.__wamcpMode = i; ok = true; break; }
-          catch (e) { lastErr = e; }
-        }
-        if (!ok) throw lastErr;
-        note = 'modo=' + window.__wamcpMode;
+        const st = chat.msgs.msgLoadState || {};
+        if (st.noEarlierMsgs) { note = 'fine storico'; break; }
+        // Firma attuale: un solo oggetto { chat, msgCollection, ... }
+        await L.loadEarlierMsgs({ chat, msgCollection: chat.msgs });
         rounds++;
-        if (chat.msgs.length <= before) break;
+        if (chat.msgs.length <= before) { if (!note) note = 'nessun altro messaggio'; break; }
       }
       if (!L || !L.loadEarlierMsgs) note = 'loadEarlierMsgs non disponibile';
     } catch (e) {
