@@ -8,6 +8,11 @@ ENV PYTHONUNBUFFERED=1 \
     DATA_DIR=/data \
     WA_BACKEND=browser
 
+# libatomic1: serve al programma Node incluso in Playwright (assente in python:slim).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libatomic1 \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY pyproject.toml ./
 COPY wamcp ./wamcp

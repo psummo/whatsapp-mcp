@@ -8,6 +8,7 @@
   365 giorni), risultati a pagine e filtro `only_lists`.
 - Invio anche ai gruppi.
 - Opzioni `retention_days` e `max_messages_per_chat` rimosse (non servono).
+- Dockerfile: installa `libatomic1`, necessaria a Playwright su ARM (Raspberry).
 
 ## 0.2.0
 
