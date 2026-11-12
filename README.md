@@ -59,9 +59,10 @@ la chiede), `prepare_message`, `confirm_send`, `whatsapp_status`.
 1. **Impostazioni → Componenti aggiuntivi → Store → ⋮ → Repository** e
    aggiungi l'URL di questo repository. Essendo privato, serve un token
    GitHub nell'URL: `https://<utente>:<token>@github.com/psummo/whatsapp-mcp`.
-2. Installa **WhatsApp MCP** (oppure **WhatsApp MCP (browser)**).
-3. Segui la guida nella scheda *Documentazione* dell'add-on
-   ([whatsapp_mcp/DOCS.md](whatsapp_mcp/DOCS.md)).
+2. Installa **WhatsApp MCP (browser)** (oppure **WhatsApp MCP** per il
+   motore neonize).
+3. Segui la guida nella scheda *Documentazione* dell'add-on:
+   [browser](whatsapp_mcp_browser/DOCS.md) o [neonize](whatsapp_mcp/DOCS.md).
 
 ### Docker
 
