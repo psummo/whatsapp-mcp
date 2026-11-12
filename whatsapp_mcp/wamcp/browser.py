@@ -127,9 +127,11 @@ async ([maxChats, days]) => {
       while (L && L.loadEarlierMsgs && rounds < 60) {
         const o = oldest(chat);
         if (o && o < cutoff) break;
-        const r = await L.loadEarlierMsgs(chat, chat.msgs);
+        const before = chat.msgs.length;
+        try { await L.loadEarlierMsgs(chat); }
+        catch (e1) { await L.loadEarlierMsgs(chat, chat.msgs); }
         rounds++;
-        if (!r || !r.length) break;
+        if (chat.msgs.length <= before) break;
       }
       if (!L || !L.loadEarlierMsgs) note = 'loadEarlierMsgs non disponibile';
     } catch (e) { note = String(e); }
