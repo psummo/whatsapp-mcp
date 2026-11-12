@@ -31,6 +31,8 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     log = logging.getLogger("wamcp")
+    # Il server è senza sessioni: questa riga comparirebbe a ogni richiesta.
+    logging.getLogger("mcp.server.streamable_http").setLevel(logging.WARNING)
 
     if len(cfg.mcp_token) < 24:
         sys.exit("MCP_TOKEN mancante o troppo corto (minimo 24 caratteri casuali).")
