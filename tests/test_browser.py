@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "whatsapp_mcp"))
 
-from wamcp.browser import READY_JS, BrowserWhatsApp, browser_text  # noqa: E402
+from wamcp.browser import READY_JS, BrowserWhatsApp, browser_text, describe_chats  # noqa: E402
 from wamcp.config import Config, load_config, normalize_recipient  # noqa: E402
 
 
@@ -50,3 +50,14 @@ def test_addons_in_sync():
     assert not (cmp.left_only or cmp.right_only or cmp.diff_files), "esegui scripts/sync_addons.sh"
     assert filecmp.cmp(ROOT / "whatsapp_mcp" / "pyproject.toml", ROOT / "whatsapp_mcp_browser" / "pyproject.toml",
                        shallow=False)
+
+
+def test_describe_chats():
+    cfg = Config(auto_allow_recent=2)
+    raw = [{"id": "393331@c.us", "name": "Momina", "t": 5, "known": True},
+           {"id": "120363@g.us", "name": "Tesla", "t": 4},
+           {"id": "39000@c.us", "name": "Estraneo", "t": 9, "known": False},
+           {"id": "status@broadcast", "name": "Stati", "t": 1}]
+    out = describe_chats(cfg, raw)
+    assert "Momina" in out and "Tesla  →  120363@g.us" in out
+    assert "Estraneo" not in out and "Stati" not in out

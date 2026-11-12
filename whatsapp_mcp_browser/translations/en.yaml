@@ -11,6 +11,9 @@ configuration:
   allowed_recipients:
     name: Destinatari consentiti
     description: Numeri (393331234567) o id di gruppo (...@g.us) a cui si può scrivere. Lista vuota = nessun invio.
+  auto_allow_recent:
+    name: Contatti recenti consentiti
+    description: Le ultime N chat singole con persone in rubrica possono ricevere messaggi (0 = spento). I gruppi vanno messi in allowed_recipients.
   max_sends_per_hour:
     name: Invii massimi all'ora
   retention_days:

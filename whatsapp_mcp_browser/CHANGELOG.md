@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+- `auto_allow_recent` (default 10): le ultime N chat singole con persone
+  in rubrica possono ricevere messaggi senza essere in `allowed_recipients`.
+  Gli sconosciuti e i gruppi restano esclusi.
+- Nel log all'avvio: elenco dei contatti automatici e dei gruppi (nome e id,
+  fino a 40) da copiare in `allowed_recipients`.
+
 ## 0.3.0
 
 - Lettura dal vivo da WhatsApp Web: nessun messaggio salvato.

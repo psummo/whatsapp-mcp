@@ -40,7 +40,9 @@ La ricerca lavora su una chat alla volta e carica lo storico a richiesta
 Regole applicate dal codice, non lasciate all'AI:
 
 - **Token** obbligatorio su ogni richiesta (`Authorization: Bearer` o `?token=`).
-- **Destinatari consentiti**: si può scrivere solo a numeri o gruppi in lista.
+- **Destinatari consentiti**: si può scrivere solo a numeri o gruppi in
+  lista, più le ultime N chat con persone *in rubrica* (mai sconosciuti: un
+  messaggio malevolo non può rendere consentito il proprio mittente).
 - **Bozza e conferma**: `prepare_message` non invia; `confirm_send` invia
   una bozza una sola volta, entro 5 minuti.
 - **Limite di invii** all'ora.
@@ -93,6 +95,7 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 | `PHONE_NUMBER` / `phone_number` | | Il tuo numero, solo cifre, per l'abbinamento con codice |
 | `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Numeri o gruppi (`…@g.us`); vuoto = nessun invio |
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
+| `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; i gruppi no) |
 | `MAX_SENDS_PER_HOUR` / `max_sends_per_hour` | `5` | Limite di invii |
 | `RETENTION_DAYS` / `retention_days` | `7` | Solo neonize: cancella i messaggi più vecchi |
 | `MAX_MESSAGES_PER_CHAT` / `max_messages_per_chat` | `300` | Solo neonize: messaggi conservati per chat |

@@ -18,7 +18,9 @@ class StoreSource:
     def chats(self) -> list[dict]:
         return [
             {"jid": r["jid"], "name": r["name"] or "", "is_group": bool(r["is_group"]),
-             "last_ts": int(r["last_ts"] or 0), "unread": 0, "archived": False}
+             "last_ts": int(r["last_ts"] or 0), "unread": 0, "archived": False,
+             # senza rubrica: "noto" = l'utente ha scritto almeno un messaggio in quella chat
+             "known": any(m["from_me"] for m in self.store.messages(r["jid"], 300))}
             for r in self.store.all_chats()
         ]
 

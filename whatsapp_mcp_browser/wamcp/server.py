@@ -114,14 +114,39 @@ class Draft:
 class SendPolicy:
     """Destinatari consentiti, bozze con scadenza e limite orario."""
 
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, source: "Source | None" = None):
         self.cfg = cfg
+        self.source = source
+        self._recent: tuple[float, frozenset[str]] = (0.0, frozenset())
         self._drafts: dict[str, Draft] = {}
         self._sent: deque[float] = deque()
         self._lock = threading.Lock()
 
+    def recent_contacts(self) -> frozenset[str]:
+        """Ultime N chat singole con contatti noti (rubrica): consentite in automatico.
+
+        Gli sconosciuti non contano, anche se hanno appena scritto: altrimenti un
+        messaggio malevolo basterebbe a rendere consentito il suo mittente.
+        """
+        n = self.cfg.auto_allow_recent
+        if n <= 0 or self.source is None:
+            return frozenset()
+        at, cached = self._recent
+        if time.time() - at < 30:
+            return cached
+        try:
+            chats = [c for c in self.source.chats()
+                     if not c["is_group"] and c.get("known") and not c.get("archived")]
+            chats.sort(key=lambda c: c["last_ts"], reverse=True)
+            found = frozenset(c["jid"] for c in chats[:n])
+        except Exception as e:  # noqa: BLE001
+            log.warning("Chat recenti non disponibili: %s", e)
+            found = frozenset()
+        self._recent = (time.time(), found)
+        return found
+
     def allowed(self, jid: str) -> bool:
-        return self.cfg.send_enabled and jid in self.cfg.allowed_recipients
+        return self.cfg.send_enabled and (jid in self.cfg.allowed_recipients or jid in self.recent_contacts())
 
     def new_draft(self, jid: str, name: str, text: str) -> str:
         with self._lock:
@@ -153,7 +178,7 @@ class SendPolicy:
 
 
 def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
-    policy = SendPolicy(cfg)
+    policy = SendPolicy(cfg, source)
     mcp = MCPServer(name="whatsapp", instructions=INSTRUCTIONS, version="0.3.0")
 
     def resolve(chat: str):
@@ -346,7 +371,8 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         if not jid or not policy.allowed(jid):
             return (
                 f"'{sanitize(name)}' non è tra i destinatari consentiti. "
-                "L'utente può aggiungerlo nella configurazione (allowed_recipients)."
+                "L'utente può aggiungerlo nella configurazione (allowed_recipients). "
+                "Non c'è modo di aggiungerlo da qui: non provare a aggirare il blocco."
             )
         draft_id = policy.new_draft(jid, name, text)
         return (

@@ -20,7 +20,11 @@ tuoi messaggi WhatsApp e, con regole precise, di inviarne. Usa
      Tienilo da parte: serve per collegare l'assistente.
    - `phone_number`: lascialo **vuoto** per usare il QR (consigliato).
      Il codice di abbinamento dall'interfaccia web è meno affidabile.
-   - `allowed_recipients`: vuoto = sola lettura. Puoi aggiungerli dopo.
+   - `auto_allow_recent`: le ultime N chat singole con persone in rubrica
+     (default 10) possono ricevere messaggi. 0 = solo la lista.
+   - `allowed_recipients`: numeri e **gruppi** a cui scrivere sempre. I
+     gruppi non rientrano mai nel consenso automatico: nome e id di
+     ciascuno sono nel log all'avvio.
 2. Avvia l'add-on: la prima installazione costruisce l'immagine e scarica
    Chromium, può richiedere 20-30 minuti su un Raspberry Pi.
 3. Apri il **Log**: compare un QR. Sul telefono: **WhatsApp → Dispositivi
@@ -70,11 +74,12 @@ chiede), `prepare_message` + `confirm_send`, `whatsapp_status`.
 | `phone_number` | | Solo per tentare l'abbinamento con codice |
 | `send_enabled` | `true` | `false` = solo lettura |
 | `allowed_recipients` | `[]` | Numeri (`39333…`) o gruppi (`…@g.us`) |
+| `auto_allow_recent` | `10` | Ultime N chat con persone in rubrica, consentite in automatico (0 = spento) |
 | `max_sends_per_hour` | `5` | Limite di invii |
 | `log_level` | `INFO` | Dettaglio del log |
 
-Per l'id di un gruppo chiedi all'assistente di usare `list_chats`: il
-campo `id` dei gruppi finisce con `@g.us`.
+L'id dei gruppi (finisce con `@g.us`) compare nel log all'avvio, con il
+nome; in alternativa chiedi all'assistente di usare `list_chats`.
 
 ## Sicurezza
 

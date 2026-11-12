@@ -126,7 +126,11 @@ class LiveSource:
 
     def chats(self):
         return [{"jid": MARIO, "name": "Momina", "is_group": False, "last_ts": self.msg["ts"],
-                 "unread": 1, "archived": False}]
+                 "unread": 1, "archived": False, "known": True},
+                {"jid": "39000111222@s.whatsapp.net", "name": "Sconosciuto", "is_group": False,
+                 "last_ts": self.msg["ts"] + 5, "unread": 1, "archived": False, "known": False},
+                {"jid": "120363@g.us", "name": "Gruppo", "is_group": True,
+                 "last_ts": self.msg["ts"] + 9, "unread": 0, "archived": False, "known": False}]
 
     def unread(self, per_chat):
         return [{"unread": 1, "msgs": [self.msg]}]
@@ -189,3 +193,17 @@ def test_looks_like_list():
              "e la bambina si è addormentata in macchina appena partiti da casa sua")
     assert not looks_like_list(lungo)
     assert not looks_like_list("ciao\ncome stai")
+
+
+def test_auto_allow_recent_known_contacts_only(tmp_path):
+    from wamcp.server import SendPolicy
+
+    cfg = Config(mcp_token=TOKEN, data_dir=tmp_path, auto_allow_recent=10)
+    pol = SendPolicy(cfg, LiveSource())
+    assert pol.allowed(MARIO)  # in rubrica e recente
+    assert not pol.allowed("39000111222@s.whatsapp.net")  # sconosciuto, anche se appena arrivato
+    assert not pol.allowed("120363@g.us")  # i gruppi solo a mano
+    assert not SendPolicy(Config(mcp_token=TOKEN, data_dir=tmp_path, auto_allow_recent=0), LiveSource()).allowed(MARIO)
+    manual = Config(mcp_token=TOKEN, data_dir=tmp_path, auto_allow_recent=0,
+                    allowed_recipients=frozenset({"120363@g.us"}))
+    assert SendPolicy(manual, LiveSource()).allowed("120363@g.us")

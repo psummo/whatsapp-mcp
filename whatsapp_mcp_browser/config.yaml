@@ -1,5 +1,5 @@
 name: WhatsApp MCP (browser)
-version: "0.3.0"
+version: "0.3.1"
 slug: whatsapp_mcp_browser
 description: Come WhatsApp MCP ma usa WhatsApp Web in Chromium (Playwright). Più pesante, ~400-700 MB di RAM
 url: https://github.com/psummo/whatsapp-mcp
@@ -20,6 +20,7 @@ options:
   mcp_token: ""
   send_enabled: true
   allowed_recipients: []
+  auto_allow_recent: 10
   max_sends_per_hour: 5
   log_level: INFO
 schema:
@@ -28,5 +29,6 @@ schema:
   send_enabled: bool
   allowed_recipients:
     - str
+  auto_allow_recent: int(0,50)
   max_sends_per_hour: int(0,60)
   log_level: list(DEBUG|INFO|WARNING|ERROR)

@@ -154,7 +154,9 @@ UNREAD_JS = "async ([perChat]) => {" + _HELPERS_JS + r"""
 CHATS_JS = "async () => {" + _HELPERS_JS + r"""
   return C.Chat.getModelsArray().map(ch => ({
     id: chatIdOf(ch), name: ch.name || ch.formattedTitle || '',
-    t: ch.t || 0, unread: ch.unreadCount || 0, archive: !!ch.archive
+    t: ch.t || 0, unread: ch.unreadCount || 0, archive: !!ch.archive,
+    // Persona salvata nella rubrica del telefono (non basta aver ricevuto un messaggio).
+    known: !!(ch.contact && (ch.contact.isMyContact || ch.contact.isAddressBookContact))
   }));
 }
 """
@@ -185,12 +187,33 @@ def browser_text(d: dict) -> str:
     return f"{label} {extra}".strip()
 
 
+def describe_chats(cfg: Config, raw: list[dict], max_groups: int = 40) -> str:
+    """Testo per il log: gruppi con id (da copiare in allowed_recipients) e contatti automatici."""
+    chats = sorted((c for c in raw if c.get("id") and not str(c["id"]).startswith("status@")
+                    and not str(c["id"]).endswith("@newsletter") and not c.get("archive")),
+                   key=lambda c: c.get("t") or 0, reverse=True)
+    groups = [c for c in chats if str(c["id"]).endswith("@g.us")][:max_groups]
+    people = [c for c in chats if not str(c["id"]).endswith("@g.us") and c.get("known")]
+    lines = ["Chat disponibili"]
+    n = cfg.auto_allow_recent
+    if n > 0:
+        lines.append(f"Contatti consentiti in automatico (ultime {n} chat con persone in rubrica):")
+        lines += [f"  - {c.get('name') or '?'}" for c in people[:n]] or [
+            "  (nessuno: WhatsApp Web non indica quali chat sono in rubrica)"]
+    else:
+        lines.append("Consenso automatico dei contatti recenti: spento.")
+    lines.append(f"Gruppi, dal più recente (max {max_groups}); per scrivere in uno copia l'id in allowed_recipients:")
+    lines += [f"  - {c.get('name') or '?'}  →  {c['id']}" for c in groups] or ["  (nessun gruppo)"]
+    return "\n".join(lines)
+
+
 class BrowserWhatsApp:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self._loop: asyncio.AbstractEventLoop | None = None
         self._page = None
         self._ready = False
+        self._overview_done = False
         self._send_lock: asyncio.Lock | None = None
 
     # ---------------------------------------------------------------- avvio
@@ -244,6 +267,9 @@ class BrowserWhatsApp:
             if ready != self._ready:
                 self._ready = ready
                 log.info("Connesso a WhatsApp Web" if ready else "WhatsApp Web non pronto")
+                if ready and not self._overview_done:
+                    self._overview_done = True
+                    asyncio.create_task(self._log_overview(page))
             if not ready and not code_shown:
                 if self.cfg.phone_number and attempts < 2 and await page.query_selector("div[data-ref]"):
                     attempts += 1
@@ -253,6 +279,15 @@ class BrowserWhatsApp:
                 if not last_qr and not code_shown and time.time() - opened > 30:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _log_overview(self, page) -> None:
+        """Scrive nel log i gruppi (nome e id) e i contatti consentiti in automatico."""
+        try:
+            await page.wait_for_timeout(8000)  # lascia caricare la lista chat
+            raw = await page.evaluate(CHATS_JS)
+            log.info(describe_chats(self.cfg, raw))
+        except Exception as e:  # noqa: BLE001
+            log.warning("Elenco chat non riuscito: %s", e)
 
     async def _debug_shot(self, page) -> None:
         now = time.time()
@@ -364,7 +399,7 @@ class BrowserWhatsApp:
             jid = normalize_recipient(cid)
             out.append({"jid": jid, "name": c.get("name") or "", "is_group": jid.endswith("@g.us"),
                         "last_ts": int(c.get("t") or 0), "unread": int(c.get("unread") or 0),
-                        "archived": bool(c.get("archive"))})
+                        "archived": bool(c.get("archive")), "known": bool(c.get("known"))})
         out.sort(key=lambda c: c["last_ts"], reverse=True)
         return out
 
