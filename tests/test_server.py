@@ -170,3 +170,13 @@ def test_no_result_suggests_more_days(tmp_path):
     with TestClient(build_app(cfg, LiveSource(), FakeSender())) as client:
         out = call(client, "search_messages", {"chat": "Momina", "query": "pizza", "days": 30})
         assert "Nessun risultato" in out and "days" in out
+
+
+def test_only_lists(tmp_path):
+    cfg = Config(mcp_token=TOKEN, data_dir=tmp_path)
+    src = LiveSource()
+    lista = dict(src.msg, text="500 gr cotto\n300 gr coppata\n200 gr salamino")
+    src.chat_messages = lambda jid, days, min_count=0: {"msgs": [lista, src.msg], "oldest": 1, "complete": True}
+    with TestClient(build_app(cfg, src, FakeSender())) as client:
+        out = call(client, "search_messages", {"chat": "Momina", "only_lists": True})
+        assert "coppata" in out and "uova" not in out

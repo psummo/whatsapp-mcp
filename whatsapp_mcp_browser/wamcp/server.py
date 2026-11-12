@@ -35,6 +35,7 @@ Regole:
 - Per cercare qualcosa usa search_messages, che lavora su UNA chat: se
   l'utente non dice di chi è il messaggio, chiediglielo prima di cercare.
   I risultati sono a pagine dal più recente: se non trovi, chiedi page=2, 3, ...
+  Per liste ed elenchi ("la lista della spesa") usa only_lists=true senza parole.
   Se non trovi nulla, riprova con più giorni (days=90, poi 365) prima di
   rispondere che non c'è; con parole diverse se la prima non funziona.
 - Per inviare usa prepare_message, leggi all'utente destinatario e testo,
@@ -239,7 +240,8 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         return wrap_untrusted(out)
 
     @mcp.tool()
-    def search_messages(chat: str = "", query: str = "", days: int = 30, limit: int = 30, page: int = 1) -> str:
+    def search_messages(chat: str = "", query: str = "", days: int = 30, limit: int = 30, page: int = 1,
+                        only_lists: bool = False) -> str:
         """Cerca nei messaggi di UNA chat, andando indietro di `days` giorni.
 
         chat: obbligatoria (nome, numero o id). Se l'utente non l'ha detta, chiedigliela.
@@ -248,6 +250,9 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
           serve, per esempio "l'ultima lista della spesa" (una lista spesso non contiene
           la parola "lista").
         days: quanto indietro cercare (1-365). Lo storico viene caricato al momento.
+        only_lists: true = solo messaggi scritti su almeno 3 righe (liste della spesa,
+          elenchi, indirizzi, ricette). Per "l'ultima lista della spesa" usa
+          only_lists=true SENZA query: le liste di solito non contengono la parola "lista".
         page: 1 = i messaggi più recenti, 2 = quelli subito prima, e così via. Se non
           trovi ciò che cerchi, chiedi la pagina successiva; finite le pagine, aumenta days.
         """
@@ -270,6 +275,8 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
             note = (f"Lo storico disponibile di questa chat inizia il {_fmt_ts(res['oldest'])}.\n"
                     if res["complete"] else
                     f"Caricato fino al {_fmt_ts(res['oldest'])}: più indietro non è stato possibile.\n")
+        if only_lists:
+            msgs = [m for m in msgs if len([x for x in m["text"].splitlines() if x.strip()]) >= 3]
         words = [w for w in (query or "").lower().split() if w]
         if words:
             hits = [m for m in msgs if all(w in m["text"].lower() for w in words)]
