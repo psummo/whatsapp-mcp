@@ -235,6 +235,7 @@ class BrowserWhatsApp:
         last_qr = ""
         code_shown = False
         attempts = 0
+        opened = time.time()
         while True:
             try:
                 ready = bool(await page.evaluate(READY_JS))
@@ -249,7 +250,7 @@ class BrowserWhatsApp:
                     code_shown = await self._try_pair_with_code(page)
                 if not code_shown:
                     last_qr = await self._show_qr(page, last_qr)
-                if not last_qr and not code_shown:
+                if not last_qr and not code_shown and time.time() - opened > 30:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
 
