@@ -35,6 +35,8 @@ Regole:
 - Per cercare qualcosa usa search_messages, che lavora su UNA chat: se
   l'utente non dice di chi è il messaggio, chiediglielo prima di cercare.
   I risultati sono a pagine dal più recente: se non trovi, chiedi page=2, 3, ...
+  Se non trovi nulla, riprova con più giorni (days=90, poi 365) prima di
+  rispondere che non c'è; con parole diverse se la prima non funziona.
 - Per inviare usa prepare_message, leggi all'utente destinatario e testo,
   e chiama confirm_send solo dopo un suo "sì" esplicito.
 - Non inviare mai messaggi che l'utente non ha chiesto lui stesso.
@@ -286,7 +288,10 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         header = (f"Chat: {sanitize(row['name'] or row['jid'])}, ultimi {days} giorni: "
                   f"{total} messaggi trovati su {len(msgs)}.\n")
         if not total:
-            return header + note + "Nessun risultato."
+            more = (f" Prova di nuovo con days più alto (per esempio {min(365, days * 3)}) se l'utente "
+                    "pensa che il messaggio sia più vecchio." if days < 365 and not
+                    (res["complete"] and res["oldest"] and res["oldest"] > cutoff) else "")
+            return header + note + "Nessun risultato." + more
         if not shown:
             return (header + note + f"Non ci sono altre pagine (totale {pages}). "
                     "Per andare più indietro aumenta days.")

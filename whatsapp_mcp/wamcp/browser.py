@@ -116,7 +116,7 @@ CHAT_MSGS_JS = "async ([jid, days, minCount]) => {" + _HELPERS_JS + r"""
   const cutoff = Date.now() / 1000 - days * 86400;
   const oldest = () => { const h = chat.msgs.head && chat.msgs.head(); return h ? (h.t || 0) : 0; };
   let rounds = 0;
-  while (L && L.loadEarlierMsgs && rounds < 80) {
+  while (L && L.loadEarlierMsgs && rounds < 300) {
     const o = oldest();
     if (o && o < cutoff) break;
     if (minCount > 0 && chat.msgs.length >= minCount) break;

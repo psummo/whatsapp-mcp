@@ -163,3 +163,10 @@ def test_search_pages(tmp_path):
         assert "messaggio 0\"" in p3 and "messaggio 10\"" not in p3 and "aumenta days" in p3
         assert "Non ci sono altre pagine" in call(client, "search_messages",
                                                   {"chat": "Momina", "limit": 30, "page": 4})
+
+
+def test_no_result_suggests_more_days(tmp_path):
+    cfg = Config(mcp_token=TOKEN, data_dir=tmp_path)
+    with TestClient(build_app(cfg, LiveSource(), FakeSender())) as client:
+        out = call(client, "search_messages", {"chat": "Momina", "query": "pizza", "days": 30})
+        assert "Nessun risultato" in out and "days" in out
