@@ -22,6 +22,7 @@ options:
   allowed_recipients: []
   max_sends_per_hour: 5
   retention_days: 7
+  backfill_chats: 0
   max_messages_per_chat: 300
   log_level: INFO
 schema:
@@ -32,5 +33,6 @@ schema:
     - str
   max_sends_per_hour: int(0,60)
   retention_days: int(1,90)
+  backfill_chats: int(0,100)
   max_messages_per_chat: int(10,5000)
   log_level: list(DEBUG|INFO|WARNING|ERROR)

@@ -107,6 +107,39 @@ async (jid) => {
 }
 """;
 
+# Carica i messaggi più vecchi delle chat recenti, finché WhatsApp Web ne dà.
+BACKFILL_JS = r"""
+async ([maxChats, days]) => {
+  const C = window.require('WAWebCollections');
+  let L = null;
+  try { L = window.require('WAWebChatLoadMessages'); } catch (e) {}
+  const cutoff = Date.now() / 1000 - days * 86400;
+  const oldest = (chat) => {
+    let o = 0;
+    for (const m of chat.msgs.getModelsArray()) if (m.t && (!o || m.t < o)) o = m.t;
+    return o;
+  };
+  const report = [];
+  const chats = C.Chat.getModelsArray().slice(0, maxChats);
+  for (const chat of chats) {
+    let rounds = 0, note = '';
+    try {
+      while (L && L.loadEarlierMsgs && rounds < 60) {
+        const o = oldest(chat);
+        if (o && o < cutoff) break;
+        const r = await L.loadEarlierMsgs(chat, chat.msgs);
+        rounds++;
+        if (!r || !r.length) break;
+      }
+      if (!L || !L.loadEarlierMsgs) note = 'loadEarlierMsgs non disponibile';
+    } catch (e) { note = String(e); }
+    report.push({ name: chat.name || chat.formattedTitle || '', n: chat.msgs.length,
+                  oldest: oldest(chat), rounds, note });
+  }
+  return report;
+}
+""";
+
 _TYPE_LABEL = {
     "image": "[immagine]",
     "video": "[video]",
@@ -140,6 +173,7 @@ class BrowserWhatsApp:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._page = None
         self._ready = False
+        self._backfilled = False
         self._send_lock: asyncio.Lock | None = None
 
     # ---------------------------------------------------------------- avvio
@@ -191,6 +225,9 @@ class BrowserWhatsApp:
             if ready != self._ready:
                 self._ready = ready
                 log.info("Connesso a WhatsApp Web" if ready else "WhatsApp Web non pronto")
+                if ready and self.cfg.backfill_chats and not self._backfilled:
+                    self._backfilled = True
+                    asyncio.create_task(self._backfill(page))
             if not ready and not code_shown:
                 if self.cfg.phone_number and attempts < 2 and await page.query_selector("div[data-ref]"):
                     attempts += 1
@@ -200,6 +237,20 @@ class BrowserWhatsApp:
                 if not last_qr and not code_shown:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _backfill(self, page) -> None:
+        """Recupera lo storico delle chat recenti e scrive nel log fin dove arriva."""
+        try:
+            await page.wait_for_timeout(8000)  # lascia finire la sincronizzazione iniziale
+            log.info("Recupero storico: %d chat, fino a %d giorni", self.cfg.backfill_chats,
+                     self.cfg.retention_days)
+            rep = await page.evaluate(BACKFILL_JS, [self.cfg.backfill_chats, self.cfg.retention_days])
+            for r in rep:
+                old = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["oldest"])) if r["oldest"] else "-"
+                log.info("  %-30.30s messaggi=%-4s più vecchio=%s giri=%s %s",
+                         r["name"], r["n"], old, r["rounds"], r["note"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("Recupero storico non riuscito: %s", e)
 
     async def _debug_shot(self, page) -> None:
         now = time.time()
