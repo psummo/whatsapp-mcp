@@ -34,6 +34,7 @@ Regole:
 - "Cosa mi sono perso / messaggi nuovi": usa unread_messages.
 - Per cercare qualcosa usa search_messages, che lavora su UNA chat: se
   l'utente non dice di chi è il messaggio, chiediglielo prima di cercare.
+  I risultati sono a pagine dal più recente: se non trovi, chiedi page=2, 3, ...
 - Per inviare usa prepare_message, leggi all'utente destinatario e testo,
   e chiama confirm_send solo dopo un suo "sì" esplicito.
 - Non inviare mai messaggi che l'utente non ha chiesto lui stesso.
@@ -236,7 +237,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         return wrap_untrusted(out)
 
     @mcp.tool()
-    def search_messages(chat: str = "", query: str = "", days: int = 30, limit: int = 20) -> str:
+    def search_messages(chat: str = "", query: str = "", days: int = 30, limit: int = 30, page: int = 1) -> str:
         """Cerca nei messaggi di UNA chat, andando indietro di `days` giorni.
 
         chat: obbligatoria (nome, numero o id). Se l'utente non l'ha detta, chiedigliela.
@@ -245,6 +246,8 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
           serve, per esempio "l'ultima lista della spesa" (una lista spesso non contiene
           la parola "lista").
         days: quanto indietro cercare (1-365). Lo storico viene caricato al momento.
+        page: 1 = i messaggi più recenti, 2 = quelli subito prima, e così via. Se non
+          trovi ciò che cerchi, chiedi la pagina successiva; finite le pagine, aumenta days.
         """
         if not (chat or "").strip():
             return "Serve la chat: chiedi all'utente in quale chat (persona o gruppo) cercare."
@@ -274,11 +277,23 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
                     note += "Nessun messaggio con tutte le parole: mostro quelli con almeno una.\n"
         else:
             hits = msgs
-        hits = sorted(hits, key=lambda m: m["ts"])[-limit:]
+        hits = sorted(hits, key=lambda m: m["ts"])
+        total = len(hits)
+        pages = max(1, -(-total // limit))
+        page = max(1, page)
+        end = total - (page - 1) * limit
+        shown = hits[max(0, end - limit):end] if end > 0 else []
         header = (f"Chat: {sanitize(row['name'] or row['jid'])}, ultimi {days} giorni: "
-                  f"{len(hits)} messaggi mostrati su {len(msgs)}.\n")
-        if not hits:
+                  f"{total} messaggi trovati su {len(msgs)}.\n")
+        if not total:
             return header + note + "Nessun risultato."
+        if not shown:
+            return (header + note + f"Non ci sono altre pagine (totale {pages}). "
+                    "Per andare più indietro aumenta days.")
+        header += (f"Pagina {page} di {pages}: dal {_fmt_ts(shown[0]['ts'])} al {_fmt_ts(shown[-1]['ts'])}.")
+        header += (f" Messaggi precedenti: page={page + 1}.\n" if page < pages else
+                   " Sono i più vecchi del periodo: per andare più indietro aumenta days.\n")
+        hits = shown
         return header + note + wrap_untrusted([_message_dict(m) for m in hits])
 
     @mcp.tool()

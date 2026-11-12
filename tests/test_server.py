@@ -148,3 +148,18 @@ def test_live_source_without_archive(tmp_path):
         assert "sale" in out and "latte" in out
         assert src.calls[-1] == (MARIO, 60, 0)  # i giorni si scelgono a ogni richiesta
     assert not cfg.messages_db.exists()  # nessun archivio creato
+
+
+def test_search_pages(tmp_path):
+    cfg = Config(mcp_token=TOKEN, data_dir=tmp_path)
+    src = LiveSource()
+    base = int(time.time()) - 3600
+    msgs = [dict(src.msg, ts=base + i, text=f"messaggio {i}") for i in range(70)]
+    src.chat_messages = lambda jid, days, min_count=0: {"msgs": msgs, "oldest": base, "complete": True}
+    with TestClient(build_app(cfg, src, FakeSender())) as client:
+        p1 = call(client, "search_messages", {"chat": "Momina", "limit": 30})
+        assert "Pagina 1 di 3" in p1 and "messaggio 69" in p1 and "messaggio 39" not in p1
+        p3 = call(client, "search_messages", {"chat": "Momina", "limit": 30, "page": 3})
+        assert "messaggio 0\"" in p3 and "messaggio 10\"" not in p3 and "aumenta days" in p3
+        assert "Non ci sono altre pagine" in call(client, "search_messages",
+                                                  {"chat": "Momina", "limit": 30, "page": 4})
