@@ -18,7 +18,6 @@ _ENV = {
     "allowed_recipients": "ALLOWED_RECIPIENTS",
     "max_sends_per_hour": "MAX_SENDS_PER_HOUR",
     "retention_days": "RETENTION_DAYS",
-    "backfill_chats": "BACKFILL_CHATS",
     "max_messages_per_chat": "MAX_MESSAGES_PER_CHAT",
     "data_dir": "DATA_DIR",
     "port": "PORT",
@@ -52,7 +51,6 @@ class Config:
     allowed_recipients: frozenset[str] = field(default_factory=frozenset)
     max_sends_per_hour: int = 5
     retention_days: int = 7
-    backfill_chats: int = 0  # solo motore browser: chat di cui recuperare lo storico all'avvio
     max_messages_per_chat: int = 300
     draft_ttl_seconds: int = 300
     data_dir: Path = Path("./data")
@@ -110,7 +108,6 @@ def load_config(env: dict[str, str] | None = None, options_file: Path = HA_OPTIO
         ),
         max_sends_per_hour=_to_int(raw.get("max_sends_per_hour"), d.max_sends_per_hour, 0, 60),
         retention_days=_to_int(raw.get("retention_days"), d.retention_days, 1, 90),
-        backfill_chats=_to_int(raw.get("backfill_chats"), d.backfill_chats, 0, 100),
         max_messages_per_chat=_to_int(raw.get("max_messages_per_chat"), d.max_messages_per_chat, 10, 5000),
         data_dir=Path(raw.get("data_dir", d.data_dir)),
         port=_to_int(raw.get("port"), d.port, 1, 65535),

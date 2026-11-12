@@ -1,9 +1,10 @@
 """Motore alternativo: WhatsApp Web in Chromium headless, guidato da Playwright.
 
 Usa il client web ufficiale invece di una libreria di protocollo.
-- Lettura: uno script iniettato nella pagina legge ogni pochi secondi le
+- Lettura dal vivo, solo quando uno strumento viene chiamato: legge le
   collezioni interne di WhatsApp Web (le stesse usate da whatsapp-web.js)
-  e passa a Python i messaggi nuovi.
+  senza aprire chat, quindi nulla viene segnato come letto. Lo storico più
+  vecchio viene caricato a richiesta. Il server non salva messaggi.
 - Invio a numeri: apre l'URL pubblico web.whatsapp.com/send?phone=… e preme Invio.
 - Invio ai gruppi: apre la chat dall'interno della pagina (o, se non riesce,
   cercandola per nome nella lista chat) e scrive nella casella di testo.
@@ -24,7 +25,6 @@ import time
 from urllib.parse import quote
 
 from .config import Config, normalize_recipient, only_digits
-from .store import Store
 
 log = logging.getLogger("wamcp.browser")
 
@@ -43,53 +43,17 @@ CHROMIUM_ARGS = [
 ]
 POLL_SECONDS = 4
 
-# Eseguito in ogni caricamento della pagina. Legge i messaggi dalle
-# collezioni interne e li passa a Python tramite window.__wamcpPush.
-INIT_JS = r"""
-(() => {
-  if (window.__wamcpStarted) return;
-  window.__wamcpStarted = true;
-  window.__wamcpReady = false;
-  const seen = new Set();
-  const mod = (name) => { try { return window.require(name); } catch (e) { return null; } };
-  const ser = (w) => !w ? '' : (w._serialized || (w.user && w.server ? w.user + '@' + w.server : String(w)));
-  async function tick() {
-    const C = mod('WAWebCollections');
-    if (!C || !C.Msg || !C.Chat) { window.__wamcpReady = false; return; }
-    // Le collezioni esistono già alla schermata del QR: serve anche l'accesso effettuato.
-    const loggedIn = !document.querySelector('div[data-ref]') &&
+# Vero quando WhatsApp Web ha effettuato l'accesso (non solo caricato la pagina).
+READY_JS = r"""
+() => {
+  try {
+    const C = window.require('WAWebCollections');
+    if (!C || !C.Msg || !C.Chat) return false;
+    return !document.querySelector('div[data-ref]') &&
       (!!document.querySelector('#pane-side') || !!(C.Conn && C.Conn.wid));
-    window.__wamcpReady = loggedIn;
-    if (!loggedIn) return;
-    const out = [];
-    for (const m of C.Msg.getModelsArray()) {
-      if (!m || !m.id) continue;
-      const key = ser(m.id);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      if (m.isNotification) continue;
-      let chatId = ser(m.id.remote);
-      const chat = C.Chat.get(m.id.remote);
-      const isGroup = chatId.endsWith('@g.us');
-      if (!isGroup && chatId.endsWith('@lid') && chat && chat.contact) {
-        const pn = ser(chat.contact.phoneNumber);
-        if (pn.endsWith('@c.us')) chatId = pn;
-      }
-      const sender = m.senderObj || {};
-      out.push({
-        id: m.id.id, chat: chatId, isGroup, fromMe: !!m.id.fromMe,
-        chatName: chat ? (chat.name || chat.formattedTitle || '') : '',
-        sender: ser(sender.phoneNumber) || ser(m.author || m.from),
-        senderName: sender.name || sender.pushname || m.notifyName || '',
-        t: m.t || 0, type: m.type || '', body: m.type === 'chat' ? (m.body || '') : (m.caption || ''),
-        fileName: m.filename || ''
-      });
-    }
-    if (out.length) await window.__wamcpPush(JSON.stringify(out));
-  }
-  setInterval(() => { tick().catch(e => console.warn('wamcp', e)); }, %POLL_MS%);
-})();
-""".replace("%POLL_MS%", str(POLL_SECONDS * 1000))
+  } catch (e) { return false; }
+}
+"""
 
 # Apre una chat dato l'id, usando i moduli interni di WhatsApp Web.
 OPEN_CHAT_JS = r"""
@@ -107,51 +71,93 @@ async (jid) => {
 }
 """;
 
-# Carica i messaggi più vecchi delle chat recenti, finché WhatsApp Web ne dà.
-BACKFILL_JS = r"""
-async ([maxChats, days]) => {
+# Funzioni comuni agli script che leggono dal vivo (nessuna chat viene aperta,
+# quindi niente viene segnato come letto).
+_HELPERS_JS = r"""
   const C = window.require('WAWebCollections');
+  const ser = (w) => !w ? '' : (w._serialized || (w.user && w.server ? w.user + '@' + w.server : String(w)));
+  const chatIdOf = (chat) => {
+    let id = ser(chat.id);
+    if (id.endsWith('@lid') && chat.contact) {
+      const pn = ser(chat.contact.phoneNumber);
+      if (pn.endsWith('@c.us')) id = pn;
+    }
+    return id;
+  };
+  const findChat = (jid) => {
+    const [user, server] = jid.split('@');
+    const want = server === 's.whatsapp.net' ? user + '@c.us' : jid;
+    const direct = C.Chat.get(want);
+    if (direct) return direct;
+    for (const ch of C.Chat.getModelsArray()) if (chatIdOf(ch) === want) return ch;
+    return null;
+  };
+  const toObj = (m, chat) => {
+    const s = m.senderObj || {};
+    const chatId = chatIdOf(chat);
+    return {
+      id: m.id.id, chat: chatId, isGroup: chatId.endsWith('@g.us'), fromMe: !!m.id.fromMe,
+      chatName: chat.name || chat.formattedTitle || '',
+      sender: ser(s.phoneNumber) || ser(m.author || m.from),
+      senderName: s.name || s.pushname || m.notifyName || '',
+      t: m.t || 0, type: m.type || '', body: m.type === 'chat' ? (m.body || '') : (m.caption || ''),
+      fileName: m.filename || ''
+    };
+  };
+"""
+
+# Messaggi di una chat: carica lo storico finché arriva a `days` giorni fa
+# e (se minCount > 0) finché ha almeno minCount messaggi.
+CHAT_MSGS_JS = "async ([jid, days, minCount]) => {" + _HELPERS_JS + r"""
+  const chat = findChat(jid);
+  if (!chat) return null;
   let L = null;
   try { L = window.require('WAWebChatLoadMessages'); } catch (e) {}
   const cutoff = Date.now() / 1000 - days * 86400;
-  const oldest = (chat) => {
-    let o = 0;
-    for (const m of chat.msgs.getModelsArray()) if (m.t && (!o || m.t < o)) o = m.t;
-    return o;
-  };
-  const report = [];
-  const chats = C.Chat.getModelsArray().slice(0, maxChats);
-  for (const chat of chats) {
-    let rounds = 0, note = '';
-    try {
-      while (L && L.loadEarlierMsgs && rounds < 60) {
-        const o = oldest(chat);
-        if (o && o < cutoff) break;
-        const before = chat.msgs.length;
-        const st = chat.msgs.msgLoadState || {};
-        if (st.noEarlierMsgs) { note = 'fine storico'; break; }
-        // Firma attuale: un solo oggetto { chat, msgCollection, ... }
-        await L.loadEarlierMsgs({ chat, msgCollection: chat.msgs });
-        rounds++;
-        if (chat.msgs.length <= before) { if (!note) note = 'nessun altro messaggio'; break; }
-      }
-      if (!L || !L.loadEarlierMsgs) note = 'loadEarlierMsgs non disponibile';
-    } catch (e) {
-      note = String(e) + ' | ' + String(e.stack || '').split('\n').slice(1, 4).join(' | ');
-      if (!window.__wamcpDiag) {
-        window.__wamcpDiag = true;
-        const src = String(L.loadEarlierMsgs);
-        const i = src.indexOf('pendingInitialLoading');
-        note += ' || KEYS=' + Object.keys(L).join(',') + ' || SRC=' +
-                src.slice(Math.max(0, i - 250), i + 150).replace(/\s+/g, ' ');
-      }
-    }
-    report.push({ name: chat.name || chat.formattedTitle || '', n: chat.msgs.length,
-                  oldest: oldest(chat), rounds, note });
+  const oldest = () => { const h = chat.msgs.head && chat.msgs.head(); return h ? (h.t || 0) : 0; };
+  let rounds = 0;
+  while (L && L.loadEarlierMsgs && rounds < 80) {
+    const o = oldest();
+    if (o && o < cutoff) break;
+    if (minCount > 0 && chat.msgs.length >= minCount) break;
+    if ((chat.msgs.msgLoadState || {}).noEarlierMsgs) break;
+    const before = chat.msgs.length;
+    try { await L.loadEarlierMsgs({ chat, msgCollection: chat.msgs }); } catch (e) { break; }
+    rounds++;
+    if (chat.msgs.length <= before) break;
   }
-  return report;
+  const out = [];
+  for (const m of chat.msgs.getModelsArray()) {
+    if (!m || !m.id || m.isNotification) continue;
+    if (minCount === 0 && (m.t || 0) < cutoff) continue;
+    out.push(toObj(m, chat));
+  }
+  return { msgs: out, oldest: oldest(), complete: !!(chat.msgs.msgLoadState || {}).noEarlierMsgs };
 }
-""";
+"""
+
+# Chat con messaggi non letti (archiviate escluse) e i loro ultimi messaggi ricevuti.
+UNREAD_JS = "async ([perChat]) => {" + _HELPERS_JS + r"""
+  const out = [];
+  for (const chat of C.Chat.getModelsArray()) {
+    const n = chat.unreadCount;
+    if (!n || chat.archive) continue;
+    const want = n > 0 ? Math.min(n, perChat) : 1;   // -1 = segnata come da leggere
+    const recv = chat.msgs.getModelsArray().filter(m => m && m.id && !m.id.fromMe && !m.isNotification);
+    out.push({ unread: n, msgs: recv.slice(-want).map(m => toObj(m, chat)) });
+  }
+  return out;
+}
+"""
+
+# Elenco delle chat (dalla più recente), senza aprirle.
+CHATS_JS = "async () => {" + _HELPERS_JS + r"""
+  return C.Chat.getModelsArray().map(ch => ({
+    id: chatIdOf(ch), name: ch.name || ch.formattedTitle || '',
+    t: ch.t || 0, unread: ch.unreadCount || 0, archive: !!ch.archive
+  }));
+}
+"""
 
 _TYPE_LABEL = {
     "image": "[immagine]",
@@ -168,7 +174,7 @@ _TYPE_LABEL = {
 
 
 def browser_text(d: dict) -> str:
-    """Testo da salvare per un messaggio letto da WhatsApp Web ('' = da ignorare)."""
+    """Testo di un messaggio letto da WhatsApp Web ('' = da ignorare)."""
     t = d.get("type", "")
     if t == "chat":
         return d.get("body", "") or ""
@@ -180,13 +186,11 @@ def browser_text(d: dict) -> str:
 
 
 class BrowserWhatsApp:
-    def __init__(self, cfg: Config, store: Store):
+    def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.store = store
         self._loop: asyncio.AbstractEventLoop | None = None
         self._page = None
         self._ready = False
-        self._backfilled = False
         self._send_lock: asyncio.Lock | None = None
 
     # ---------------------------------------------------------------- avvio
@@ -222,8 +226,6 @@ class BrowserWhatsApp:
             )
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             self._page = page
-            await page.expose_function("__wamcpPush", self._on_batch)
-            await page.add_init_script(INIT_JS)
             await page.goto(WA_URL, wait_until="domcontentloaded")
             log.info("WhatsApp Web aperto, in attesa di collegamento...")
             await self._watch(page)
@@ -234,13 +236,13 @@ class BrowserWhatsApp:
         code_shown = False
         attempts = 0
         while True:
-            ready = bool(await page.evaluate("window.__wamcpReady === true"))
+            try:
+                ready = bool(await page.evaluate(READY_JS))
+            except Exception:  # noqa: BLE001  (pagina in navigazione)
+                ready = False
             if ready != self._ready:
                 self._ready = ready
                 log.info("Connesso a WhatsApp Web" if ready else "WhatsApp Web non pronto")
-                if ready and self.cfg.backfill_chats and not self._backfilled:
-                    self._backfilled = True
-                    asyncio.create_task(self._backfill(page))
             if not ready and not code_shown:
                 if self.cfg.phone_number and attempts < 2 and await page.query_selector("div[data-ref]"):
                     attempts += 1
@@ -250,21 +252,6 @@ class BrowserWhatsApp:
                 if not last_qr and not code_shown:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
-
-    async def _backfill(self, page) -> None:
-        """Recupera lo storico delle chat recenti e scrive nel log fin dove arriva."""
-        try:
-            await page.wait_for_timeout(8000)  # lascia finire la sincronizzazione iniziale
-            log.info("Recupero storico: %d chat, fino a %d giorni", self.cfg.backfill_chats,
-                     self.cfg.retention_days)
-            rep = await page.evaluate(BACKFILL_JS, [self.cfg.backfill_chats, self.cfg.retention_days])
-            (self.cfg.data_dir / "backfill.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1))
-            for r in rep:
-                old = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["oldest"])) if r["oldest"] else "-"
-                log.info("  %-30.30s messaggi=%-4s più vecchio=%s giri=%s %s",
-                         r["name"], r["n"], old, r["rounds"], (r["note"] or "")[:60])
-        except Exception as e:  # noqa: BLE001
-            log.warning("Recupero storico non riuscito: %s", e)
 
     async def _debug_shot(self, page) -> None:
         now = time.time()
@@ -337,34 +324,65 @@ class BrowserWhatsApp:
 
     # -------------------------------------------------------------- lettura
 
-    async def _on_batch(self, payload: str) -> None:
-        cutoff = int(time.time()) - self.cfg.retention_days * 86400
-        saved = 0
-        for d in json.loads(payload):
-            if str(d.get("chat", "")).startswith("status@"):
-                continue  # stati WhatsApp: non sono conversazioni
-            try:
-                text = browser_text(d)
-                ts = int(d.get("t") or 0)
-                if not text or ts < cutoff:
-                    continue
-                from_me = bool(d.get("fromMe"))
-                self.store.save_message(
-                    chat_jid=normalize_recipient(d["chat"]),
-                    msg_id=str(d["id"]),
-                    text=text,
-                    ts=ts,
-                    from_me=from_me,
-                    sender=normalize_recipient(d.get("sender", "")),
-                    sender_name="io" if from_me else (d.get("senderName") or d.get("sender", "").split("@")[0]),
-                    chat_name=d.get("chatName", ""),
-                    is_group=bool(d.get("isGroup")),
-                )
-                saved += 1
-            except Exception:
-                log.exception("Messaggio non salvato")
-        if saved:
-            log.debug("Salvati %d messaggi", saved)
+    @staticmethod
+    def to_row(d: dict) -> dict | None:
+        """Messaggio letto dalla pagina -> dizionario per il server (None = da ignorare)."""
+        text = browser_text(d)
+        if not text or str(d.get("chat", "")).startswith("status@"):
+            return None
+        from_me = bool(d.get("fromMe"))
+        return {
+            "chat_jid": normalize_recipient(d["chat"]),
+            "chat_name": d.get("chatName", ""),
+            "is_group": bool(d.get("isGroup")),
+            "ts": int(d.get("t") or 0),
+            "from_me": from_me,
+            "sender": normalize_recipient(d.get("sender", "")),
+            "sender_name": "io" if from_me else (d.get("senderName") or d.get("sender", "").split("@")[0]),
+            "text": text,
+        }
+
+    def _run_js(self, js: str, arg=None, timeout: float = 90):
+        if not self._ready or self._loop is None:
+            raise RuntimeError("non connesso a WhatsApp Web")
+
+        async def go():
+            assert self._send_lock is not None
+            async with self._send_lock:  # non leggere mentre una pagina di invio si sta caricando
+                return await self._page.evaluate(js, arg)
+
+        return asyncio.run_coroutine_threadsafe(go(), self._loop).result(timeout=timeout)
+
+    def chats(self) -> list[dict]:
+        """Tutte le chat, dalla più recente: jid, name, is_group, last_ts, unread."""
+        out = []
+        for c in self._run_js(CHATS_JS) or []:
+            cid = str(c.get("id", ""))
+            if not cid or cid.startswith("status@") or cid.endswith("@newsletter"):
+                continue
+            jid = normalize_recipient(cid)
+            out.append({"jid": jid, "name": c.get("name") or "", "is_group": jid.endswith("@g.us"),
+                        "last_ts": int(c.get("t") or 0), "unread": int(c.get("unread") or 0),
+                        "archived": bool(c.get("archive"))})
+        out.sort(key=lambda c: c["last_ts"], reverse=True)
+        return out
+
+    def unread(self, per_chat: int = 10) -> list[dict]:
+        """Chat con messaggi non letti: [{'unread': n, 'msgs': [messaggi]}]."""
+        out = []
+        for c in self._run_js(UNREAD_JS, [per_chat]) or []:
+            rows = [r for r in (self.to_row(d) for d in c.get("msgs", [])) if r]
+            if rows:
+                out.append({"unread": c.get("unread", 0), "msgs": rows})
+        return out
+
+    def chat_messages(self, jid: str, days: int, min_count: int = 0) -> dict | None:
+        """Messaggi di una chat: ultimi `days` giorni, oppure almeno `min_count` messaggi."""
+        res = self._run_js(CHAT_MSGS_JS, [jid, days, min_count], timeout=180)
+        if res is None:
+            return None
+        rows = [r for r in (self.to_row(d) for d in res.get("msgs", [])) if r]
+        return {"msgs": rows, "oldest": int(res.get("oldest") or 0), "complete": bool(res.get("complete"))}
 
     # ---------------------------------------------------------------- invio
 
@@ -372,11 +390,11 @@ class BrowserWhatsApp:
         return {"connected": self._ready, "logged_out": False}
 
     def send(self, to_jid: str, text: str) -> str:
-        if self._loop is None or (not self._ready and not to_jid.endswith("@g.us")):
+        if self._loop is None or not self._ready:
             raise RuntimeError("non connesso a WhatsApp Web")
         if to_jid.endswith("@g.us"):
-            row = self.store.chat(to_jid)
-            coro = self._send_group(to_jid, (row["name"] if row else "") or "", text)
+            name = next((c["name"] for c in self.chats() if c["jid"] == to_jid), "")
+            coro = self._send_group(to_jid, name, text)
         elif to_jid.endswith("@s.whatsapp.net"):
             coro = self._send(only_digits(to_jid), text)
         else:
@@ -396,7 +414,6 @@ class BrowserWhatsApp:
             remaining = (await box.inner_text()).strip()
             if remaining:
                 raise RuntimeError("il messaggio sembra non essere partito")
-            # Il messaggio inviato viene salvato dal lettore come gli altri.
             return f"browser-{time.time_ns()}"
 
     async def _send_group(self, jid: str, name: str, text: str) -> str:

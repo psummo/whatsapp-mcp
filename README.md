@@ -10,7 +10,9 @@ con **Python**, e ha due motori a scelta:
 |---|---|---|
 | Come parla con WhatsApp | libreria whatsmeow (Go) tramite neonize | WhatsApp Web in Chromium, guidato da Playwright |
 | RAM | ~100-150 MB | ~400-700 MB |
-| Invio ai gruppi | sì | no, solo ai numeri |
+| Invio ai gruppi | sì | sì (apre la chat del gruppo) |
+| Messaggi salvati | archivio SQLite con retention | **nessuno**: legge dal vivo da WhatsApp Web |
+| Non letti | no (mostra i ricevuti nelle ultime 12 ore) | sì, senza segnarli come letti |
 | Robustezza | buona, whatsmeow è molto mantenuto | fragile: dipende da parti interne di WhatsApp Web |
 | Abbinamento | codice a 8 caratteri o QR | codice (tentativo) o QR |
 
@@ -22,10 +24,18 @@ con **Python**, e ha due motori a scelta:
 ## Come funziona
 
 ```
-WhatsApp ⇄ motore (neonize | browser) → SQLite (messages.db, retention)
-                     ↑ invio                    ↓ lettura
-                     └──── server MCP :8099/mcp ←── tunnel HTTPS ←── Grok / Claude
+browser:  WhatsApp Web (Chromium) ⇄ server MCP :8099/mcp ←── tunnel HTTPS ←── Grok / Claude
+          letto solo quando l'assistente chiama uno strumento, nulla viene salvato
+
+neonize:  WhatsApp ⇄ whatsmeow → SQLite (messages.db, retention) → server MCP :8099/mcp ← ...
 ```
+
+Con il motore browser il server non scrive messaggi su disco: li legge
+dalla pagina al momento della richiesta e li passa all'assistente. Resta
+solo il profilo di Chromium (`data/browser`), che contiene la sessione e
+la cache locale di WhatsApp Web come su qualunque computer collegato.
+La ricerca lavora su una chat alla volta e carica lo storico a richiesta
+(`days`, fino a 365) anche a server già avviato.
 
 Regole applicate dal codice, non lasciate all'AI:
 
@@ -38,8 +48,9 @@ Regole applicate dal codice, non lasciate all'AI:
   con un id casuale diverso a ogni risposta, e i caratteri `<<<`/`>>>`
   vengono tolti dal testo, così un messaggio non può chiudere il blocco.
 
-Strumenti MCP: `list_chats`, `list_messages`, `recent_messages`,
-`search_messages`, `prepare_message`, `confirm_send`, `whatsapp_status`.
+Strumenti MCP: `list_chats`, `unread_messages`, `list_messages`,
+`search_messages` (su una chat; se l'utente non dice quale, l'assistente
+la chiede), `prepare_message`, `confirm_send`, `whatsapp_status`.
 
 ## Installazione
 
@@ -82,10 +93,10 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 | `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Numeri o gruppi (`…@g.us`); vuoto = nessun invio |
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
 | `MAX_SENDS_PER_HOUR` / `max_sends_per_hour` | `5` | Limite di invii |
-| `RETENTION_DAYS` / `retention_days` | `7` | Cancella i messaggi più vecchi |
-| `MAX_MESSAGES_PER_CHAT` / `max_messages_per_chat` | `300` | Messaggi conservati per chat |
+| `RETENTION_DAYS` / `retention_days` | `7` | Solo neonize: cancella i messaggi più vecchi |
+| `MAX_MESSAGES_PER_CHAT` / `max_messages_per_chat` | `300` | Solo neonize: messaggi conservati per chat |
 | `WA_BACKEND` | `neonize` | `neonize` o `browser` (negli add-on è già impostato) |
-| `DATA_DIR` | `./data` | Sessione e archivio messaggi |
+| `DATA_DIR` | `./data` | Sessione (e archivio messaggi con neonize) |
 | `PORT` | `8099` | Porta del server MCP |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 

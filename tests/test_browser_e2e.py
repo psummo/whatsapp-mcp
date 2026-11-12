@@ -17,7 +17,6 @@ pw = pytest.importorskip("playwright.async_api")
 
 from wamcp import browser as browser_mod  # noqa: E402
 from wamcp.config import Config  # noqa: E402
-from wamcp.store import Store  # noqa: E402
 
 FAKE_WA = """<!doctype html><html><body>
 <div id="pane-side"></div><div id="sent"></div>
@@ -25,20 +24,22 @@ FAKE_WA = """<!doctype html><html><body>
 <script>
   const now = Math.floor(Date.now() / 1000);
   const wid = (s) => ({ _serialized: s });
-  const chats = {
-    '393331112222@c.us': { name: 'Mario Rossi', isGroup: false },
-    '123@lid': { name: 'Anna', isGroup: false, contact: { phoneNumber: wid('393339998888@c.us') } },
-  };
-  const msgs = [
-    { id: { id: 'A1', remote: wid('393331112222@c.us'), fromMe: false, _serialized: 'A1' },
-      type: 'chat', body: 'Ciao dal browser', t: now, notifyName: 'Mario', from: wid('393331112222@c.us') },
-    { id: { id: 'A2', remote: wid('123@lid'), fromMe: false, _serialized: 'A2' },
-      type: 'chat', body: 'Ciao da Anna', t: now, notifyName: 'Anna', from: wid('123@lid') },
+  const coll = (arr) => ({ getModelsArray: () => arr, get length() { return arr.length; },
+                           head: () => arr[0], msgLoadState: { noEarlierMsgs: true } });
+  const msg = (id, remote, body, t, fromMe) => ({ id: { id, remote: wid(remote), fromMe: !!fromMe, _serialized: id },
+      type: 'chat', body, t, notifyName: '', from: wid(remote) });
+  const mario = [msg('A1', '393331112222@c.us', 'Ciao dal browser', now)];
+  const anna = [msg('A2', '123@lid', 'Ciao da Anna', now)];
+  const chats = [
+    { id: wid('393331112222@c.us'), name: 'Mario Rossi', t: now, unreadCount: 0, msgs: coll(mario) },
+    { id: wid('123@lid'), name: 'Anna', t: now - 5, unreadCount: 1, msgs: coll(anna),
+      contact: { phoneNumber: wid('393339998888@c.us') } },
   ];
   window.require = (name) => {
     if (name !== 'WAWebCollections') throw new Error('no');
-    return { Msg: { getModelsArray: () => msgs },
-             Chat: { get: (w) => chats[w._serialized] } };
+    return { Msg: { getModelsArray: () => mario.concat(anna) },
+             Chat: { getModelsArray: () => chats,
+                     get: (w) => chats.find(c => c.id._serialized === (w._serialized || w)) } };
   };
   const params = new URLSearchParams(location.search);
   const box = document.getElementById('box');
@@ -46,8 +47,6 @@ FAKE_WA = """<!doctype html><html><body>
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       document.getElementById('sent').innerText = params.get('phone') + ':' + box.innerText;
-      msgs.push({ id: { id: 'S1', remote: wid(params.get('phone') + '@c.us'), fromMe: true, _serialized: 'S1' },
-                  type: 'chat', body: box.innerText, t: Math.floor(Date.now() / 1000) });
       box.innerText = '';
     }
   });
@@ -91,18 +90,20 @@ def wait_for(cond, timeout=30):
     return False
 
 
-def test_read_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
+def test_read_live_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     cfg = Config(data_dir=tmp_path)
-    store = Store(cfg.messages_db)
-    wa = browser_mod.BrowserWhatsApp(cfg, store)
+    wa = browser_mod.BrowserWhatsApp(cfg)
     wa.start()
     assert wait_for(lambda: wa.status()["connected"]), "pagina non pronta"
-    assert wait_for(lambda: store.chat("393331112222@s.whatsapp.net") is not None)
-    assert store.messages("393331112222@s.whatsapp.net", 5)[0]["text"] == "Ciao dal browser"
-    assert wait_for(lambda: store.chat("393339998888@s.whatsapp.net") is not None), "LID non convertito"
+    chats = {c["jid"]: c for c in wa.chats()}
+    assert chats["393331112222@s.whatsapp.net"]["name"] == "Mario Rossi"
+    assert "393339998888@s.whatsapp.net" in chats, "LID non convertito"
+    unread = wa.unread(10)
+    assert [u["msgs"][0]["text"] for u in unread] == ["Ciao da Anna"]
+    res = wa.chat_messages("393331112222@s.whatsapp.net", 30)
+    assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser"]
 
     wa.send("393331112222@s.whatsapp.net", "Arrivo alle 8")
-    assert wait_for(lambda: any(m["from_me"] and m["text"] == "Arrivo alle 8"
-                                for m in store.messages("393331112222@s.whatsapp.net", 10)))
     with pytest.raises(RuntimeError, match="gruppo non trovato"):
         wa.send("120363@g.us", "x")
+    assert not cfg.messages_db.exists()  # nessun archivio

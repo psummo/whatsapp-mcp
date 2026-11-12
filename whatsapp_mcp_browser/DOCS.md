@@ -12,7 +12,8 @@ da Playwright.
 
 ## Differenze rispetto all'add-on normale
 
-- **Invio solo ai numeri**: ai gruppi non si può scrivere.
+- **Nessun messaggio salvato**: il server legge dal vivo da WhatsApp Web solo quando l'assistente lo chiede.
+- **Invio anche ai gruppi**: il gruppo va messo tra i destinatari consentiti con il suo id (`...@g.us`, lo trovi con `list_chats`).
 - **Dopo ogni invio** la pagina si ricarica e la lettura si ferma per
   qualche secondo.
 - **Abbinamento**: con `phone_number` l'add-on prova a ottenere il codice

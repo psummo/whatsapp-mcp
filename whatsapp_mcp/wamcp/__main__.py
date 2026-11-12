@@ -10,6 +10,7 @@ import uvicorn
 
 from .config import load_config
 from .server import build_app
+from .source import StoreSource
 from .store import Store
 from .wa import WhatsApp
 
@@ -36,22 +37,26 @@ def main() -> None:
     if cfg.send_enabled and not cfg.allowed_recipients:
         log.warning("Nessun destinatario consentito: l'invio è di fatto disattivato.")
 
-    store = Store(cfg.messages_db, cfg.max_messages_per_chat)
     if cfg.backend == "browser":
         from .browser import BrowserWhatsApp
 
-        wa = BrowserWhatsApp(cfg, store)
+        # Legge dal vivo da WhatsApp Web: nessun archivio di messaggi.
+        wa = BrowserWhatsApp(cfg)
+        source = wa
+        log.info("Motore WhatsApp: browser (lettura dal vivo, nessun messaggio salvato)")
     else:
+        store = Store(cfg.messages_db, cfg.max_messages_per_chat)
         wa = WhatsApp(cfg, store)
-    log.info("Motore WhatsApp: %s", cfg.backend)
+        source = StoreSource(store)
+        threading.Thread(target=_retention_loop, args=(store, cfg.retention_days, log), daemon=True).start()
+        log.info("Motore WhatsApp: neonize (archivio %d giorni)", cfg.retention_days)
     wa.start()
-    threading.Thread(target=_retention_loop, args=(store, cfg.retention_days, log), daemon=True).start()
 
     log.info(
         "Server MCP su %s:%d/mcp, destinatari consentiti: %d",
         cfg.host, cfg.port, len(cfg.allowed_recipients),
     )
-    uvicorn.run(build_app(cfg, store, wa), host=cfg.host, port=cfg.port, log_level="warning")
+    uvicorn.run(build_app(cfg, source, wa), host=cfg.host, port=cfg.port, log_level="warning")
 
 
 if __name__ == "__main__":

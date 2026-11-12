@@ -111,6 +111,9 @@ class Store:
             (_like(name), limit),
         )
 
+    def all_chats(self) -> list[sqlite3.Row]:
+        return self._all("SELECT * FROM chats ORDER BY last_ts DESC")
+
     def recent_chats(self, limit: int) -> list[sqlite3.Row]:
         return self._all("SELECT * FROM chats WHERE last_ts > 0 ORDER BY last_ts DESC LIMIT ?", (limit,))
 
