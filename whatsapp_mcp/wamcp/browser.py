@@ -4,8 +4,9 @@ Usa il client web ufficiale invece di una libreria di protocollo.
 - Lettura: uno script iniettato nella pagina legge ogni pochi secondi le
   collezioni interne di WhatsApp Web (le stesse usate da whatsapp-web.js)
   e passa a Python i messaggi nuovi.
-- Invio: apre l'URL pubblico web.whatsapp.com/send?phone=… e preme Invio.
-  Solo verso numeri: l'invio ai gruppi non è supportato da questo motore.
+- Invio a numeri: apre l'URL pubblico web.whatsapp.com/send?phone=… e preme Invio.
+- Invio ai gruppi: apre la chat dall'interno della pagina (o, se non riesce,
+  cercandola per nome nella lista chat) e scrive nella casella di testo.
 - Abbinamento: codice a 8 cifre (se c'è il numero) oppure QR nel log e
   in /data/qr.png.
 
@@ -89,6 +90,22 @@ INIT_JS = r"""
   setInterval(() => { tick().catch(e => console.warn('wamcp', e)); }, %POLL_MS%);
 })();
 """.replace("%POLL_MS%", str(POLL_SECONDS * 1000))
+
+# Apre una chat dato l'id, usando i moduli interni di WhatsApp Web.
+OPEN_CHAT_JS = r"""
+async (jid) => {
+  try {
+    const C = window.require('WAWebCollections');
+    const chat = C.Chat.get(jid);
+    if (!chat) return false;
+    const cmd = window.require('WAWebCmd');
+    const Cmd = cmd.Cmd || cmd;
+    if (Cmd.openChatBottom) { await Cmd.openChatBottom({ chat }); return true; }
+    if (Cmd.openChatAt) { await Cmd.openChatAt({ chat }); return true; }
+    return false;
+  } catch (e) { return false; }
+}
+""";
 
 _TYPE_LABEL = {
     "image": "[immagine]",
@@ -290,12 +307,16 @@ class BrowserWhatsApp:
         return {"connected": self._ready, "logged_out": False}
 
     def send(self, to_jid: str, text: str) -> str:
-        if not to_jid.endswith("@s.whatsapp.net"):
-            raise RuntimeError("il motore browser invia solo a numeri, non ai gruppi")
-        if not self._ready or self._loop is None:
+        if self._loop is None or (not self._ready and not to_jid.endswith("@g.us")):
             raise RuntimeError("non connesso a WhatsApp Web")
-        fut = asyncio.run_coroutine_threadsafe(self._send(only_digits(to_jid), text), self._loop)
-        return fut.result(timeout=90)
+        if to_jid.endswith("@g.us"):
+            row = self.store.chat(to_jid)
+            coro = self._send_group(to_jid, (row["name"] if row else "") or "", text)
+        elif to_jid.endswith("@s.whatsapp.net"):
+            coro = self._send(only_digits(to_jid), text)
+        else:
+            raise RuntimeError("destinatario non supportato dal motore browser")
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=90)
 
     async def _send(self, phone: str, text: str) -> str:
         assert self._send_lock is not None
@@ -312,3 +333,56 @@ class BrowserWhatsApp:
                 raise RuntimeError("il messaggio sembra non essere partito")
             # Il messaggio inviato viene salvato dal lettore come gli altri.
             return f"browser-{time.time_ns()}"
+
+    async def _send_group(self, jid: str, name: str, text: str) -> str:
+        assert self._send_lock is not None
+        async with self._send_lock:
+            page = self._page
+            if not page.url.startswith(WA_URL) or "/send" in page.url:
+                await page.goto(WA_URL, wait_until="domcontentloaded")
+                await page.wait_for_selector("#pane-side", state="attached", timeout=45000)
+            opened = await page.evaluate(OPEN_CHAT_JS, jid)
+            if not opened:
+                opened = await self._open_by_name(page, name)
+            if not opened:
+                raise RuntimeError("gruppo non trovato in WhatsApp Web")
+            box = page.locator("footer div[contenteditable='true']").first
+            await box.wait_for(timeout=20000)
+            await self._check_open_chat(page, name)
+            await box.click()
+            await page.keyboard.insert_text(text)
+            await page.wait_for_timeout(500)
+            await box.press("Enter")
+            await page.wait_for_timeout(3000)
+            if (await box.inner_text()).strip():
+                raise RuntimeError("il messaggio sembra non essere partito")
+            return f"browser-{time.time_ns()}"
+
+    async def _open_by_name(self, page, name: str) -> bool:
+        """Ripiego: cerca il gruppo per nome e apre solo un risultato esatto e unico."""
+        if not name:
+            return False
+        try:
+            search = page.locator("#side div[contenteditable='true']").first
+            await search.click()
+            await page.keyboard.insert_text(name)
+            await page.wait_for_timeout(1500)
+            hits = page.locator("#pane-side [role='listitem'] span[title]")
+            titles = [t for t in await hits.evaluate_all("els => els.map(e => e.title)")]
+            if titles.count(name) != 1:
+                return False
+            await page.locator(f"#pane-side span[title={json.dumps(name)}]").first.click()
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def _check_open_chat(self, page, name: str) -> None:
+        """Prima di scrivere controlla che la chat aperta sia proprio quella voluta."""
+        if not name:
+            return
+        title = await page.evaluate(
+            "() => { const h = document.querySelector('#main header span[title]');"
+            " return h ? h.getAttribute('title') : ''; }"
+        )
+        if title and title != name:
+            raise RuntimeError(f"chat aperta diversa da quella voluta ({title!r})")

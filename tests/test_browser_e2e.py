@@ -104,5 +104,5 @@ def test_read_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     wa.send("393331112222@s.whatsapp.net", "Arrivo alle 8")
     assert wait_for(lambda: any(m["from_me"] and m["text"] == "Arrivo alle 8"
                                 for m in store.messages("393331112222@s.whatsapp.net", 10)))
-    with pytest.raises(RuntimeError, match="gruppi"):
+    with pytest.raises(RuntimeError, match="gruppo non trovato"):
         wa.send("120363@g.us", "x")
