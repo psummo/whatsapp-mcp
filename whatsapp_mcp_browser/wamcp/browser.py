@@ -55,7 +55,11 @@ INIT_JS = r"""
   async function tick() {
     const C = mod('WAWebCollections');
     if (!C || !C.Msg || !C.Chat) { window.__wamcpReady = false; return; }
-    window.__wamcpReady = true;
+    // Le collezioni esistono già alla schermata del QR: serve anche l'accesso effettuato.
+    const loggedIn = !document.querySelector('div[data-ref]') &&
+      (!!document.querySelector('#pane-side') || !!(C.Conn && C.Conn.wid));
+    window.__wamcpReady = loggedIn;
+    if (!loggedIn) return;
     const out = [];
     for (const m of C.Msg.getModelsArray()) {
       if (!m || !m.id) continue;
@@ -176,7 +180,21 @@ class BrowserWhatsApp:
                     code_shown = await self._try_pair_with_code(page)
                 if not code_shown:
                     last_qr = await self._show_qr(page, last_qr)
+                if not last_qr and not code_shown:
+                    await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _debug_shot(self, page) -> None:
+        now = time.time()
+        if now - getattr(self, "_last_shot", 0) < 20:
+            return
+        self._last_shot = now
+        try:
+            path = self.cfg.data_dir / "debug.png"
+            await page.screenshot(path=str(path))
+            log.warning("Nessun QR e non collegato: guarda lo screenshot %s", path)
+        except Exception:  # noqa: BLE001
+            pass
 
     async def _show_qr(self, page, last: str) -> str:
         el = await page.query_selector("div[data-ref]")
@@ -214,8 +232,14 @@ class BrowserWhatsApp:
             await page.get_by_role("button", name="Next").click()
             code_el = page.locator("[data-link-code]").first
             await code_el.wait_for(timeout=20000)
-            code = await code_el.get_attribute("data-link-code") or await code_el.inner_text()
-            code = code.replace(",", "").replace("\n", "")
+            raw = await code_el.get_attribute("data-link-code") or await code_el.inner_text()
+            code = "".join(ch for ch in raw if ch.isalnum()).upper()
+            if len(code) == 8:
+                code = code[:4] + "-" + code[4:]
+            try:
+                await page.screenshot(path=str(self.cfg.data_dir / "code.png"))
+            except Exception:  # noqa: BLE001
+                pass
             bar = "=" * 56
             log.warning(
                 "\n%s\n  CODICE DI ABBINAMENTO: %s\n"

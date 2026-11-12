@@ -20,7 +20,7 @@ from wamcp.config import Config  # noqa: E402
 from wamcp.store import Store  # noqa: E402
 
 FAKE_WA = """<!doctype html><html><body>
-<div id="sent"></div>
+<div id="pane-side"></div><div id="sent"></div>
 <footer><div contenteditable="true" id="box"></div></footer>
 <script>
   const now = Math.floor(Date.now() / 1000);
