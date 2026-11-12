@@ -79,6 +79,15 @@ def wrap_untrusted(payload: list[dict]) -> str:
     )
 
 
+def looks_like_list(text: str) -> bool:
+    """Almeno 3 righe, quasi tutte corte: liste ed elenchi, non paragrafi lunghi."""
+    lines = [x.strip() for x in (text or "").splitlines() if x.strip()]
+    if len(lines) < 3:
+        return False
+    short = sum(1 for x in lines if len(x) <= 40)
+    return short / len(lines) >= 0.7
+
+
 def _fmt_ts(ts: int) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M")
 
@@ -250,8 +259,8 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
           serve, per esempio "l'ultima lista della spesa" (una lista spesso non contiene
           la parola "lista").
         days: quanto indietro cercare (1-365). Lo storico viene caricato al momento.
-        only_lists: true = solo messaggi scritti su almeno 3 righe (liste della spesa,
-          elenchi, indirizzi, ricette). Per "l'ultima lista della spesa" usa
+        only_lists: true = solo messaggi a forma di elenco: almeno 3 righe, quasi tutte
+          corte (liste della spesa, cose da fare, indirizzi, ingredienti). Per "l'ultima lista della spesa" usa
           only_lists=true SENZA query: le liste di solito non contengono la parola "lista".
         page: 1 = i messaggi più recenti, 2 = quelli subito prima, e così via. Se non
           trovi ciò che cerchi, chiedi la pagina successiva; finite le pagine, aumenta days.
@@ -276,7 +285,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
                     if res["complete"] else
                     f"Caricato fino al {_fmt_ts(res['oldest'])}: più indietro non è stato possibile.\n")
         if only_lists:
-            msgs = [m for m in msgs if len([x for x in m["text"].splitlines() if x.strip()]) >= 3]
+            msgs = [m for m in msgs if looks_like_list(m["text"])]
         words = [w for w in (query or "").lower().split() if w]
         if words:
             hits = [m for m in msgs if all(w in m["text"].lower() for w in words)]

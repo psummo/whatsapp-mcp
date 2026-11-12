@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "whatsapp_mcp"))
 
 from wamcp.config import Config, load_config  # noqa: E402
-from wamcp.server import build_app  # noqa: E402
+from wamcp.server import build_app, looks_like_list  # noqa: E402
 from wamcp.source import StoreSource  # noqa: E402
 from wamcp.store import Store  # noqa: E402
 
@@ -180,3 +180,12 @@ def test_only_lists(tmp_path):
     with TestClient(build_app(cfg, src, FakeSender())) as client:
         out = call(client, "search_messages", {"chat": "Momina", "only_lists": True})
         assert "coppata" in out and "uova" not in out
+
+
+def test_looks_like_list():
+    assert looks_like_list("500 gr cotto\n300 gr coppata\n200 gr salamino\n3 confezioni Edamer")
+    lungo = ("Oggi sono andata dal pediatra e mi ha detto che va tutto bene, poi siamo passati\n"
+             "dalla nonna che ci ha tenuto a pranzo e alla fine siamo tornati tardissimo\n"
+             "e la bambina si è addormentata in macchina appena partiti da casa sua")
+    assert not looks_like_list(lungo)
+    assert not looks_like_list("ciao\ncome stai")
