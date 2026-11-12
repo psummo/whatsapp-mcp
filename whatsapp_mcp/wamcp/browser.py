@@ -134,7 +134,16 @@ async ([maxChats, days]) => {
         if (chat.msgs.length <= before) break;
       }
       if (!L || !L.loadEarlierMsgs) note = 'loadEarlierMsgs non disponibile';
-    } catch (e) { note = String(e); }
+    } catch (e) {
+      note = String(e) + ' | ' + String(e.stack || '').split('\n').slice(1, 4).join(' | ');
+      if (!window.__wamcpDiag) {
+        window.__wamcpDiag = true;
+        const src = String(L.loadEarlierMsgs);
+        const i = src.indexOf('pendingInitialLoading');
+        note += ' || KEYS=' + Object.keys(L).join(',') + ' || SRC=' +
+                src.slice(Math.max(0, i - 250), i + 150).replace(/\s+/g, ' ');
+      }
+    }
     report.push({ name: chat.name || chat.formattedTitle || '', n: chat.msgs.length,
                   oldest: oldest(chat), rounds, note });
   }
@@ -247,10 +256,11 @@ class BrowserWhatsApp:
             log.info("Recupero storico: %d chat, fino a %d giorni", self.cfg.backfill_chats,
                      self.cfg.retention_days)
             rep = await page.evaluate(BACKFILL_JS, [self.cfg.backfill_chats, self.cfg.retention_days])
+            (self.cfg.data_dir / "backfill.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1))
             for r in rep:
                 old = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["oldest"])) if r["oldest"] else "-"
                 log.info("  %-30.30s messaggi=%-4s più vecchio=%s giri=%s %s",
-                         r["name"], r["n"], old, r["rounds"], r["note"])
+                         r["name"], r["n"], old, r["rounds"], (r["note"] or "")[:60])
         except Exception as e:  # noqa: BLE001
             log.warning("Recupero storico non riuscito: %s", e)
 
