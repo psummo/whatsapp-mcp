@@ -127,3 +127,19 @@ tests/                   test (pytest); test_browser_e2e usa Chromium con una fi
 
 Modifica il codice solo in `whatsapp_mcp/wamcp`, poi esegui
 `scripts/sync_addons.sh` e `pytest`.
+
+## Accesso da internet via Nabu Casa (componente HA)
+
+Se usi Nabu Casa, non serve un tunnel o un dominio: copia
+`custom_components/whatsapp_mcp_proxy` in `/config/custom_components/` e aggiungi
+a `configuration.yaml`:
+
+```yaml
+whatsapp_mcp_proxy:
+  target: http://<hostname-addon>:8099
+```
+
+(`<hostname-addon>` e' l'hostname mostrato nella pagina Info dell'add-on, es.
+`29c9c1e8-whatsapp-mcp-browser`.) Dopo il riavvio di Home Assistant il server
+risponde a `https://<tuo-id>.ui.nabu.casa/api/whatsapp_mcp/mcp?token=<mcp_token>`.
+L'autenticazione resta quella dell'add-on: senza il token giusto non passa nulla.

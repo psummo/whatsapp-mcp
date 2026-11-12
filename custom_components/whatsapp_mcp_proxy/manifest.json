@@ -1,0 +1,11 @@
+{
+  "domain": "whatsapp_mcp_proxy",
+  "name": "WhatsApp MCP proxy",
+  "codeowners": [],
+  "dependencies": ["http"],
+  "documentation": "https://github.com/psummo/whatsapp-mcp",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "0.1.0"
+}
