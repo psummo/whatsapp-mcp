@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- Pagina `/qr?token=…` con il QR di abbinamento ben leggibile (si ricarica da sola),
+  utile quando il QR nel log di Home Assistant e' deformato. Per aprirla pubblica
+  la porta 8099 nella scheda Rete dell'add-on e usa `http://homeassistant.local:8099/qr?token=…`.
+
 ## 0.3.1
 
 - `auto_allow_recent` (default 10): le ultime N chat singole con persone

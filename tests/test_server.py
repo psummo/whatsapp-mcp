@@ -207,3 +207,30 @@ def test_auto_allow_recent_known_contacts_only(tmp_path):
     manual = Config(mcp_token=TOKEN, data_dir=tmp_path, auto_allow_recent=0,
                     allowed_recipients=frozenset({"120363@g.us"}))
     assert SendPolicy(manual, LiveSource()).allowed("120363@g.us")
+
+
+def test_qr_page_requires_token(tmp_path):
+    import asyncio
+
+    from wamcp.server import TokenAuth
+
+    (tmp_path / "qr.png").write_bytes(b"\x89PNG-fake")
+    sent = []
+
+    async def app(scope, receive, send):  # pragma: no cover
+        raise AssertionError("non deve arrivare all'app")
+
+    async def send(msg):
+        sent.append(msg)
+
+    mw = TokenAuth(app, "t" * 30, qr_path=tmp_path / "qr.png")
+
+    async def call(path, qs=b""):
+        sent.clear()
+        await mw({"type": "http", "path": path, "query_string": qs, "headers": []}, None, send)
+        return sent[0]["status"], sent[1]["body"]
+
+    assert asyncio.run(call("/qr"))[0] == 401
+    st, body = asyncio.run(call("/qr.png", b"token=" + b"t" * 30))
+    assert (st, body) == (200, b"\x89PNG-fake")
+    assert asyncio.run(call("/qr", b"token=" + b"t" * 30))[0] == 200

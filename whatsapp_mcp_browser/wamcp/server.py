@@ -413,9 +413,10 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
 class TokenAuth:
     """Middleware ASGI: token come 'Authorization: Bearer …' o parametro '?token='."""
 
-    def __init__(self, app, token: str):
+    def __init__(self, app, token: str, qr_path=None):
         self.app = app
         self.token = token.encode()
+        self.qr_path = qr_path
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":  # lifespan
@@ -434,12 +435,37 @@ class TokenAuth:
         if not supplied or not hmac.compare_digest(supplied, self.token):
             await self._reply(send, 401, b"unauthorized")
             return
+        path = scope.get("path")
+        if self.qr_path is not None and path in ("/qr", "/qr.png"):
+            await self._serve_qr(send, path)
+            return
         await self.app(scope, receive, send)
 
+    async def _serve_qr(self, send, path: str):
+        """Pagina con il QR di abbinamento (l'ultimo salvato), ricaricata da sola."""
+        if path == "/qr":
+            qs = b"?token=" + self.token
+            html = (
+                b"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                b"<meta http-equiv=refresh content=4><title>QR WhatsApp</title>"
+                b"<body style='margin:0;background:#fff;text-align:center;font-family:sans-serif'>"
+                b"<p>WhatsApp &gt; Dispositivi collegati &gt; Collega un dispositivo</p>"
+                b"<img src='/qr.png" + qs + b"' style='width:min(90vmin,520px);image-rendering:pixelated'>"
+                b"<p>Se l'immagine non c'e', il QR non e' (piu') richiesto.</p></body>"
+            )
+            await self._reply(send, 200, html, b"text/html; charset=utf-8")
+            return
+        try:
+            data = self.qr_path.read_bytes()
+        except OSError:
+            await self._reply(send, 404, b"nessun QR")
+            return
+        await self._reply(send, 200, data, b"image/png")
+
     @staticmethod
-    async def _reply(send, status: int, body: bytes):
+    async def _reply(send, status: int, body: bytes, ctype: bytes = b"text/plain"):
         await send({"type": "http.response.start", "status": status,
-                    "headers": [(b"content-type", b"text/plain")]})
+                    "headers": [(b"content-type", ctype), (b"cache-control", b"no-store")]})
         await send({"type": "http.response.body", "body": body})
 
 
@@ -452,4 +478,4 @@ def build_app(cfg: Config, source: Source, sender: Sender):
         # L'accesso è protetto dal token; il controllo sull'Host bloccherebbe il tunnel.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    return TokenAuth(app, cfg.mcp_token)
+    return TokenAuth(app, cfg.mcp_token, qr_path=cfg.data_dir / "qr.png")
