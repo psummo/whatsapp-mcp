@@ -44,6 +44,9 @@ class _ProxyView(HomeAssistantView):
         self._upstream = upstream
 
     async def _forward(self, request: web.Request) -> web.StreamResponse:
+        if request.method == "GET" and self._upstream == "/mcp":
+            # Niente canale di ascolto (SSE): il server e' senza stato e risponde ai POST.
+            return web.Response(status=405, headers={"Allow": "POST"}, text="usa POST")
         hass: HomeAssistant = request.app["hass"]
         session = async_get_clientsession(hass)
         headers = {
