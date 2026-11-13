@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- Pulsante "Apri interfaccia web" (ingress): mostra il QR di abbinamento anche da fuori casa,
+  tramite Nabu Casa, senza aprire porte ne' usare il token. Il server MCP resta protetto dal token.
+
 ## 0.3.2
 
 - Pagina `/qr?token=…` con il QR di abbinamento ben leggibile (si ricarica da sola),

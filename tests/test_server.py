@@ -234,3 +234,30 @@ def test_qr_page_requires_token(tmp_path):
     st, body = asyncio.run(call("/qr.png", b"token=" + b"t" * 30))
     assert (st, body) == (200, b"\x89PNG-fake")
     assert asyncio.run(call("/qr", b"token=" + b"t" * 30))[0] == 200
+
+
+def test_qr_via_ingress_without_token(tmp_path):
+    import asyncio
+
+    from wamcp.server import INGRESS_GATEWAY, TokenAuth
+
+    (tmp_path / "qr.png").write_bytes(b"png")
+    sent = []
+
+    async def app(scope, receive, send):  # pragma: no cover
+        raise AssertionError
+
+    async def send(msg):
+        sent.append(msg)
+
+    mw = TokenAuth(app, "t" * 30, qr_path=tmp_path / "qr.png")
+
+    async def call(path, ip):
+        sent.clear()
+        await mw({"type": "http", "path": path, "query_string": b"", "headers": [],
+                  "client": (ip, 1)}, None, send)
+        return sent[0]["status"]
+
+    assert asyncio.run(call("/", INGRESS_GATEWAY)) == 200
+    assert asyncio.run(call("/qr.png", INGRESS_GATEWAY)) == 200
+    assert asyncio.run(call("/", "192.168.1.5")) == 401

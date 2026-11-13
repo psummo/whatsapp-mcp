@@ -410,6 +410,9 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
     return mcp
 
 
+INGRESS_GATEWAY = "172.30.32.2"  # gateway ingress del Supervisor
+
+
 class TokenAuth:
     """Middleware ASGI: token come 'Authorization: Bearer …' o parametro '?token='."""
 
@@ -425,6 +428,12 @@ class TokenAuth:
         if scope.get("path") == "/health":
             await self._reply(send, 200, b"ok")
             return
+        path = scope.get("path")
+        if self.qr_path is not None and path in ("/", "/qr", "/qr.png"):
+            # Ingress di Home Assistant: l'accesso e' gia' autenticato da HA.
+            if (scope.get("client") or ("",))[0] == INGRESS_GATEWAY:
+                await self._serve_qr(send, "/qr.png" if path == "/qr.png" else "/qr", b"")
+                return
         supplied = b""
         for k, v in scope.get("headers", []):
             if k == b"authorization" and v[:7].lower() == b"bearer ":
@@ -435,22 +444,20 @@ class TokenAuth:
         if not supplied or not hmac.compare_digest(supplied, self.token):
             await self._reply(send, 401, b"unauthorized")
             return
-        path = scope.get("path")
         if self.qr_path is not None and path in ("/qr", "/qr.png"):
-            await self._serve_qr(send, path)
+            await self._serve_qr(send, path, b"?token=" + self.token)
             return
         await self.app(scope, receive, send)
 
-    async def _serve_qr(self, send, path: str):
+    async def _serve_qr(self, send, path: str, qs: bytes):
         """Pagina con il QR di abbinamento (l'ultimo salvato), ricaricata da sola."""
         if path == "/qr":
-            qs = b"?token=" + self.token
             html = (
                 b"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
                 b"<meta http-equiv=refresh content=4><title>QR WhatsApp</title>"
                 b"<body style='margin:0;background:#fff;text-align:center;font-family:sans-serif'>"
                 b"<p>WhatsApp &gt; Dispositivi collegati &gt; Collega un dispositivo</p>"
-                b"<img src='/qr.png" + qs + b"' style='width:min(90vmin,520px);image-rendering:pixelated'>"
+                b"<img src='qr.png" + qs + b"' style='width:min(90vmin,520px);image-rendering:pixelated'>"
                 b"<p>Se l'immagine non c'e', il QR non e' (piu') richiesto.</p></body>"
             )
             await self._reply(send, 200, html, b"text/html; charset=utf-8")
