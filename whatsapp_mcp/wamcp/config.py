@@ -17,6 +17,7 @@ _ENV = {
     "send_enabled": "SEND_ENABLED",
     "allowed_recipients": "ALLOWED_RECIPIENTS",
     "auto_allow_recent": "AUTO_ALLOW_RECENT",
+    "light_browser": "LIGHT_BROWSER",
     "max_sends_per_hour": "MAX_SENDS_PER_HOUR",
     "retention_days": "RETENTION_DAYS",
     "max_messages_per_chat": "MAX_MESSAGES_PER_CHAT",
@@ -52,6 +53,7 @@ class Config:
     allowed_recipients: frozenset[str] = field(default_factory=frozenset)
     auto_allow_recent: int = 10  # ultime N chat singole con contatti in rubrica; 0 = spento
     max_sends_per_hour: int = 5
+    light_browser: bool = True  # Chromium alleggerito (niente immagini, meno memoria)
     retention_days: int = 7
     max_messages_per_chat: int = 300
     draft_ttl_seconds: int = 300
@@ -109,6 +111,7 @@ def load_config(env: dict[str, str] | None = None, options_file: Path = HA_OPTIO
             r for r in (normalize_recipient(x) for x in _to_list(raw.get("allowed_recipients"))) if r
         ),
         auto_allow_recent=_to_int(raw.get("auto_allow_recent"), d.auto_allow_recent, 0, 50),
+        light_browser=_to_bool(raw.get("light_browser", d.light_browser)),
         max_sends_per_hour=_to_int(raw.get("max_sends_per_hour"), d.max_sends_per_hour, 0, 60),
         retention_days=_to_int(raw.get("retention_days"), d.retention_days, 1, 90),
         max_messages_per_chat=_to_int(raw.get("max_messages_per_chat"), d.max_messages_per_chat, 10, 5000),

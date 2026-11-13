@@ -96,6 +96,7 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 | `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Numeri o gruppi (`…@g.us`); vuoto = nessun invio |
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
 | `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; i gruppi no) |
+| `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse |
 | `MAX_SENDS_PER_HOUR` / `max_sends_per_hour` | `5` | Limite di invii |
 | `RETENTION_DAYS` / `retention_days` | `7` | Solo neonize: cancella i messaggi più vecchi |
 | `MAX_MESSAGES_PER_CHAT` / `max_messages_per_chat` | `300` | Solo neonize: messaggi conservati per chat |

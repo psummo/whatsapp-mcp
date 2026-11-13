@@ -75,6 +75,7 @@ chiede), `prepare_message` + `confirm_send`, `whatsapp_status`.
 | `send_enabled` | `true` | `false` = solo lettura |
 | `allowed_recipients` | `[]` | Numeri (`39333…`) o gruppi (`…@g.us`) |
 | `auto_allow_recent` | `10` | Ultime N chat con persone in rubrica, consentite in automatico (0 = spento) |
+| `light_browser` | `true` | Chromium alleggerito: niente immagini e modalità a basse risorse (meno RAM). Disattivalo se il QR non compare o WhatsApp Web si comporta male |
 | `max_sends_per_hour` | `5` | Limite di invii |
 | `log_level` | `INFO` | Dettaglio del log |
 

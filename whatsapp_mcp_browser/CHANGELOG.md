@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+- Nuova opzione `light_browser` (attiva di default): Chromium senza immagini, in modalita'
+  a basse risorse, con servizi in background disattivati, per ridurre la RAM.
+
 ## 0.3.4
 
 - Invio piu' veloce: le chat si aprono dentro WhatsApp Web senza ricaricare la pagina

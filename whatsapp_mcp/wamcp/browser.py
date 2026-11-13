@@ -41,6 +41,23 @@ CHROMIUM_ARGS = [
     "--no-first-run",
     "--js-flags=--max-old-space-size=256",
 ]
+# Opzioni extra che riducono memoria e lavoro di Chromium (option light_browser).
+LIGHT_ARGS = [
+    "--enable-low-end-device-mode",
+    "--blink-settings=imagesEnabled=false",
+    "--renderer-process-limit=1",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--disable-default-apps",
+    "--disable-component-update",
+    "--disable-domain-reliability",
+    "--disable-breakpad",
+    "--metrics-recording-only",
+    "--no-default-browser-check",
+    "--mute-audio",
+    "--disable-features=Translate,MediaRouter,OptimizationHints,BackForwardCache,"
+    "InterestFeedContentSuggestions,CalculateNativeWinOcclusion",
+]
 POLL_SECONDS = 4
 
 # Vero quando WhatsApp Web ha effettuato l'accesso (non solo caricato la pagina).
@@ -299,7 +316,7 @@ class BrowserWhatsApp:
                 user_agent=USER_AGENT,
                 locale="en-US",
                 viewport={"width": 1280, "height": 900},
-                args=CHROMIUM_ARGS,
+                args=CHROMIUM_ARGS + (LIGHT_ARGS if self.cfg.light_browser else []),
             )
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             self._page = page

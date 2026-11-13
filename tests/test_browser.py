@@ -79,3 +79,8 @@ def test_describe_chats_groups_details_and_communities():
     assert out.count("NOME RIPETUTO") == 2
     assert "120 partecipanti" in out and "sottogruppo di comunità" in out and "solo admin scrivono" in out
     assert "Famiglia" in out and "NOME RIPETUTO" not in out.split("Famiglia")[1]
+
+
+def test_light_browser_option():
+    assert load_config({"MCP_TOKEN": "x" * 30}, Path("/nonexistent")).light_browser is True
+    assert load_config({"MCP_TOKEN": "x" * 30, "LIGHT_BROWSER": "false"}, Path("/nonexistent")).light_browser is False
