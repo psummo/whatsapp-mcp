@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.4
+
+- Invio piu' veloce: le chat si aprono dentro WhatsApp Web senza ricaricare la pagina
+  (prima ogni invio a una persona ricaricava tutto e richiedeva decine di secondi).
+- L'invio attende la spunta di WhatsApp prima di dichiarare il messaggio inviato.
+- Corretto il controllo "chat aperta diversa": ora confronta l'id della chat attiva
+  invece del testo dell'intestazione (che per i gruppi puo' contenere i partecipanti).
+- Log dei gruppi: partecipanti, data dell'ultimo messaggio, sottogruppi/solo admin,
+  segnalazione dei nomi ripetuti e gruppi contenitore delle comunita' nascosti.
+
 ## 0.3.3
 
 - Pulsante "Apri interfaccia web" (ingress): mostra il QR di abbinamento anche da fuori casa,

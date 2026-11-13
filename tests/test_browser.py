@@ -61,3 +61,21 @@ def test_describe_chats():
     out = describe_chats(cfg, raw)
     assert "Momina" in out and "Tesla  →  120363@g.us" in out
     assert "Estraneo" not in out and "Stati" not in out
+
+
+def test_describe_chats_groups_details_and_communities():
+    from wamcp.browser import describe_chats
+    from wamcp.config import Config
+
+    raw = [
+        {"id": "1@g.us", "name": "Tesla Puglia", "t": 300, "g": {"n": 400, "parent": True}},
+        {"id": "2@g.us", "name": "Tesla Puglia", "t": 200, "g": {"n": 120, "sub": True}},
+        {"id": "3@g.us", "name": "Tesla Puglia", "t": 100, "g": {"n": 9, "announce": True}},
+        {"id": "4@g.us", "name": "Famiglia", "t": 50, "g": {"n": 5}},
+    ]
+    out = describe_chats(Config(), raw)
+    assert "1@g.us" not in out and "Nascosti 1 gruppi contenitore" in out
+    assert "2@g.us" in out and "3@g.us" in out
+    assert out.count("NOME RIPETUTO") == 2
+    assert "120 partecipanti" in out and "sottogruppo di comunità" in out and "solo admin scrivono" in out
+    assert "Famiglia" in out and "NOME RIPETUTO" not in out.split("Famiglia")[1]
