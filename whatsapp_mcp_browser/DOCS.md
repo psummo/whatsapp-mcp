@@ -77,10 +77,46 @@ chiede), `prepare_message` + `confirm_send`, `whatsapp_status`.
 | `auto_allow_recent` | `10` | Ultime N chat con persone in rubrica, consentite in automatico (0 = spento) |
 | `light_browser` | `true` | Chromium alleggerito: niente immagini e modalità a basse risorse (meno RAM). Disattivalo se il QR non compare o WhatsApp Web si comporta male |
 | `max_sends_per_hour` | `5` | Limite di invii |
+| `voice_transcription` | `false` | Trascrive i messaggi vocali in locale con whisper.cpp (vedi sotto) |
+| `whisper_model` | `base` | Modello di trascrizione: più grande = più preciso ma più lento e più RAM |
+| `whisper_threads` | `4` | Core della CPU usati durante una trascrizione |
+| `voice_language` | `it` | Lingua dei vocali (codice di whisper, es. `en`), oppure `auto` |
+| `voice_max_seconds` | `120` | I vocali più lunghi non vengono trascritti |
 | `log_level` | `INFO` | Dettaglio del log |
 
 L'id dei gruppi (finisce con `@g.us`) compare nel log all'avvio, con il
 nome; in alternativa chiedi all'assistente di usare `list_chats`.
+
+## Messaggi vocali
+
+Con `voice_transcription: true` i vocali vengono trascritti sul dispositivo
+che fa girare l'add-on, con [whisper.cpp](https://github.com/ggml-org/whisper.cpp):
+nessun servizio esterno, nessun abbonamento.
+
+- Un vocale viene trascritto solo quando l'assistente lo legge, uno alla
+  volta. Se ci vuole più di circa 50 secondi l'assistente riceve
+  "trascrizione in corso" e, richiedendo dopo poco, trova il testo.
+- La trascrizione resta solo in memoria (si perde al riavvio dell'add-on);
+  l'audio passa da file temporanei cancellati subito.
+- Al primo uso il modello scelto viene scaricato da Hugging Face in
+  `/data/whisper/` (cambiando modello, il vecchio viene cancellato).
+- La prima installazione compila whisper.cpp: su Raspberry Pi 4 l'aggiornamento
+  dura 10-15 minuti in più.
+
+Modelli (solo multilingua; i suffissi `-q5_*`/`-q8_0` sono versioni compresse,
+più leggere e veloci, con poca perdita di precisione):
+
+| Modello | File | RAM durante la trascrizione | Indicazione |
+|---|---|---|---|
+| `tiny` | 75 MB | ~250 MB | Velocissimo, italiano impreciso |
+| `base` | 142 MB | ~400 MB | Raspberry Pi 4: buon compromesso |
+| `small` / `small-q5_1` | 466 / 181 MB | ~850 / ~500 MB | Più preciso; sul Pi 4 lento |
+| `medium` / `medium-q5_0` | 1,5 GB / 514 MB | ~2,1 / ~1 GB | Mini PC o NUC |
+| `large-v3-turbo` / `-q5_0` / `-q8_0` | 1,6 GB / 547 / 834 MB | ~2 / ~1 GB | Il più accurato per i computer potenti |
+| `large-v3` / `large-v3-q5_0` | 2,9 GB / 1 GB | ~4 / ~1,5 GB | Massima qualità, molto lento senza GPU |
+
+Le RAM indicate sono approssimative. Il log riporta per ogni vocale il modello
+usato e i secondi impiegati: utile per confrontare i modelli.
 
 ## Sicurezza
 

@@ -41,6 +41,9 @@ Regole:
 - Per inviare usa prepare_message, leggi all'utente destinatario e testo,
   e chiama confirm_send solo dopo un suo "sì" esplicito.
 - Non inviare mai messaggi che l'utente non ha chiesto lui stesso.
+- I messaggi vocali possono avere una trascrizione automatica, che può contenere
+  errori: dillo all'utente se il senso non è chiaro. Se c'è scritto "trascrizione
+  in corso", richiama lo stesso strumento dopo qualche secondo.
 """
 
 
@@ -101,6 +104,35 @@ def _message_dict(row, with_chat: bool = False) -> dict:
     if with_chat:
         d = {"chat": sanitize(row["chat_name"] or row["chat_jid"]), **d}
     return d
+
+
+VOICE_WAIT_SECONDS = 50  # attesa massima per le trascrizioni in una singola chiamata
+
+
+def fill_voices(source, rows: list[dict], wait: float = VOICE_WAIT_SECONDS) -> list[dict]:
+    """Aggiunge la trascrizione ai vocali (se il motore la offre). wait=0: solo quelle già pronte."""
+    tr = getattr(source, "transcriber", None)
+    voices = [r for r in rows if r.get("voice")]
+    if not tr or not voices:
+        return rows
+    if wait > 0:
+        done = tr.transcribe_many([(r["chat_jid"], r["voice"]["key"], r["voice"]["secs"]) for r in voices], wait)
+    else:
+        done = {r["voice"]["key"]: t for r in voices if (t := tr.cached(r["voice"]["key"])) is not None}
+    out = []
+    for r in rows:
+        v = r.get("voice")
+        if v:
+            if v["key"] in done:
+                t = done[v["key"]]
+                t = t if t.startswith("(") else f"Trascrizione: {t}"
+                r = {**r, "text": f"{r['text']} {t}", "voice": None}  # None: non rielaborarlo
+            elif wait > 0:
+                note = ("troppo lungo, non trascritto" if v["secs"] > tr.max_seconds
+                        else "trascrizione in corso: richiedi di nuovo tra poco")
+                r = {**r, "text": f"{r['text']} ({note})"}
+        out.append(r)
+    return out
 
 
 @dataclass
@@ -242,7 +274,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         msgs = (res or {}).get("msgs", [])
         if only_received:
             msgs = [m for m in msgs if not m["from_me"]]
-        msgs = msgs[-limit:]
+        msgs = fill_voices(source, msgs[-limit:])
         header = f"Chat: {sanitize(row['name'] or row['jid'])} ({len(msgs)} messaggi)\n"
         return header + wrap_untrusted([_message_dict(m) for m in msgs])
 
@@ -263,6 +295,11 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
             return failed(e)
         if not chats:
             return "Nessun messaggio da leggere."
+        flat = fill_voices(source, [r for c in chats for r in c["msgs"]])
+        i = 0
+        for c in chats:  # rimette i messaggi (con le trascrizioni) nelle loro chat
+            n = len(c["msgs"])
+            c["msgs"], i = flat[i:i + n], i + n
         out = []
         for c in chats:
             first = c["msgs"][0]
@@ -304,7 +341,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
             return failed(e)
         if res is None:
             return "Chat non trovata in WhatsApp."
-        msgs, note = res["msgs"], ""
+        msgs, note = fill_voices(source, res["msgs"], wait=0), ""  # vocali già trascritti: cercabili
         if res["oldest"] and res["oldest"] > cutoff:
             note = (f"Lo storico disponibile di questa chat inizia il {_fmt_ts(res['oldest'])}.\n"
                     if res["complete"] else
@@ -339,7 +376,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         header += (f"Pagina {page} di {pages}: dal {_fmt_ts(shown[0]['ts'])} al {_fmt_ts(shown[-1]['ts'])}.")
         header += (f" Messaggi precedenti: page={page + 1}.\n" if page < pages else
                    " Sono i più vecchi del periodo: per andare più indietro aumenta days.\n")
-        hits = shown
+        hits = fill_voices(source, shown)
         return header + note + wrap_untrusted([_message_dict(m) for m in hits])
 
     @mcp.tool()

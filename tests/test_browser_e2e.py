@@ -28,7 +28,10 @@ FAKE_WA = """<!doctype html><html><body>
                            head: () => arr[0], msgLoadState: { noEarlierMsgs: true } });
   const msg = (id, remote, body, t, fromMe) => ({ id: { id, remote: wid(remote), fromMe: !!fromMe, _serialized: id },
       type: 'chat', body, t, notifyName: '', from: wid(remote) });
-  const mario = [msg('A1', '393331112222@c.us', 'Ciao dal browser', now)];
+  const mario = [msg('A1', '393331112222@c.us', 'Ciao dal browser', now),
+                 { id: { id: 'V1', fromMe: false, _serialized: 'false_393331112222@c.us_V1' }, type: 'ptt',
+                   duration: '83', directPath: '/v/1', mediaKey: 'k', mimetype: 'audio/ogg; codecs=opus',
+                   t: now, from: wid('393331112222@c.us') }];
   const anna = [msg('A2', '123@lid', 'Ciao da Anna', now)];
   const grpMsgs = [], wrongMsgs = [];
   const chats = [
@@ -57,6 +60,8 @@ FAKE_WA = """<!doctype html><html><body>
   } };
   window.require = (name) => {
     if (name === 'WAWebCmd') return { Cmd };
+    if (name === 'WAWebDownloadManager') return { downloadManager: {
+      downloadAndMaybeDecrypt: async (o) => new Uint8Array([79, 103, 103, 83, o.directPath.length]).buffer } };
     if (name !== 'WAWebCollections') throw new Error('no');
     return { Msg: { getModelsArray: () => mario.concat(anna) },
              Chat: { getModelsArray: () => chats, getActive: () => activeChat,
@@ -124,7 +129,14 @@ def test_read_live_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     unread = wa.unread(10)
     assert [u["msgs"][0]["text"] for u in unread] == ["Ciao da Anna"]
     res = wa.chat_messages("393331112222@s.whatsapp.net", 30)
-    assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser"]
+    assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser", "[messaggio vocale 1:23]"]
+    voice = res["msgs"][1]["voice"]
+    assert voice == {"key": "false_393331112222@c.us_V1", "secs": 83}
+    # audio del vocale scaricato e decifrato dentro la pagina (byte restituiti intatti)
+    data, mime = wa.fetch_audio("393331112222@s.whatsapp.net", voice["key"])
+    assert data == b"OggS\x04" and mime.startswith("audio/ogg")
+    with pytest.raises(RuntimeError, match="messaggio non trovato"):
+        wa.fetch_audio("393331112222@s.whatsapp.net", "nessuno")
 
     t0 = time.time()
     wa.send("393331112222@s.whatsapp.net", "Arrivo alle 8")

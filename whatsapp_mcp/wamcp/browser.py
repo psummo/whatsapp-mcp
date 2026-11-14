@@ -25,6 +25,7 @@ import time
 from urllib.parse import quote
 
 from .config import Config, normalize_recipient, only_digits
+from .transcribe import Transcriber, fmt_secs
 
 log = logging.getLogger("wamcp.browser")
 
@@ -102,7 +103,8 @@ _HELPERS_JS = r"""
       sender: ser(s.phoneNumber) || ser(m.author || m.from),
       senderName: s.name || s.pushname || m.notifyName || '',
       t: m.t || 0, type: m.type || '', body: m.type === 'chat' ? (m.body || '') : (m.caption || ''),
-      fileName: m.filename || ''
+      fileName: m.filename || '', key: m.id._serialized || '',
+      secs: (m.type === 'ptt' || m.type === 'audio') ? (Number(m.duration) || 0) : 0
     };
   };
 """
@@ -147,6 +149,31 @@ ACTIVE_JS = "async () => { try {" + _HELPERS_JS + r"""
   if (!a) a = C.Chat.getModelsArray().find(c => c.active);
   return a ? chatIdOf(a) : '';
 } catch (e) { return ''; } }
+"""
+
+# Scarica e decifra l'audio di un vocale (come whatsapp-web.js), senza aprire la chat
+# e senza segnarlo come ascoltato. Restituisce { b64, mime } oppure { error }.
+AUDIO_JS = "async ([jid, key]) => { try {" + _HELPERS_JS + r"""
+  const chat = findChat(jid);
+  if (!chat) return { error: 'chat non trovata' };
+  let m = chat.msgs.get ? chat.msgs.get(key) : null;
+  if (!m) m = chat.msgs.getModelsArray().find(x => x && x.id && x.id._serialized === key);
+  if (!m) return { error: 'messaggio non trovato' };
+  if (!m.directPath || !m.mediaKey) {
+    try { await m.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 }); } catch (e) {}
+  }
+  const DM = window.require('WAWebDownloadManager');
+  const dm = DM.downloadManager || DM;
+  const buf = await dm.downloadAndMaybeDecrypt({
+    directPath: m.directPath, encFilehash: m.encFilehash, filehash: m.filehash,
+    mediaKey: m.mediaKey, mediaKeyTimestamp: m.mediaKeyTimestamp, type: m.type,
+    signal: (new AbortController()).signal
+  });
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return { b64: btoa(bin), mime: m.mimetype || '' };
+} catch (e) { return { error: String(e && e.message || e).slice(0, 200) }; } }
 """
 
 # Finestre modali di WhatsApp Web (novità, avvisi, ecc.) che coprono la chat.
@@ -315,6 +342,10 @@ class BrowserWhatsApp:
         self._ready = False
         self._overview_done = False
         self._send_lock: asyncio.Lock | None = None
+        self.transcriber: Transcriber | None = None
+        if cfg.voice_transcription:
+            self.transcriber = Transcriber(cfg.data_dir, cfg.whisper_model, cfg.voice_language,
+                                           cfg.whisper_threads, cfg.voice_max_seconds, self.fetch_audio)
 
     # ---------------------------------------------------------------- avvio
 
@@ -468,6 +499,11 @@ class BrowserWhatsApp:
         if not text or str(d.get("chat", "")).startswith("status@"):
             return None
         from_me = bool(d.get("fromMe"))
+        voice = None
+        if d.get("type") in ("ptt", "audio") and d.get("key"):
+            voice = {"key": d["key"], "secs": int(d.get("secs") or 0)}
+            if voice["secs"]:
+                text = text.replace("]", f" {fmt_secs(voice['secs'])}]", 1)
         return {
             "chat_jid": normalize_recipient(d["chat"]),
             "chat_name": d.get("chatName", ""),
@@ -477,6 +513,7 @@ class BrowserWhatsApp:
             "sender": normalize_recipient(d.get("sender", "")),
             "sender_name": "io" if from_me else (d.get("senderName") or d.get("sender", "").split("@")[0]),
             "text": text,
+            "voice": voice,
         }
 
     def _run_js(self, js: str, arg=None, timeout: float = 90):
@@ -520,6 +557,16 @@ class BrowserWhatsApp:
             return None
         rows = [r for r in (self.to_row(d) for d in res.get("msgs", [])) if r]
         return {"msgs": rows, "oldest": int(res.get("oldest") or 0), "complete": bool(res.get("complete"))}
+
+    def fetch_audio(self, chat_jid: str, key: str) -> tuple[bytes, str] | None:
+        """Audio decifrato di un vocale (per la trascrizione)."""
+        import base64
+
+        jid = chat_jid.replace("@s.whatsapp.net", "@c.us")
+        res = self._run_js(AUDIO_JS, [jid, key], timeout=120) or {}
+        if res.get("error") or not res.get("b64"):
+            raise RuntimeError(res.get("error") or "audio vuoto")
+        return base64.b64decode(res["b64"]), res.get("mime", "")
 
     # ---------------------------------------------------------------- invio
 

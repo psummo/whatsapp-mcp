@@ -14,6 +14,24 @@ configuration:
   auto_allow_recent:
     name: Contatti recenti consentiti
     description: Le ultime N chat singole con persone in rubrica possono ricevere messaggi (0 = spento). I gruppi vanno messi in allowed_recipients.
+  light_browser:
+    name: Browser alleggerito
+    description: Chromium senza immagini e in modalità a basse risorse (meno RAM).
+  voice_transcription:
+    name: Trascrivi i vocali
+    description: Trascrive i messaggi vocali in locale con whisper.cpp, quando l'assistente li legge. Il modello viene scaricato al primo uso.
+  whisper_model:
+    name: Modello di trascrizione
+    description: Più grande = più preciso ma più lento e più RAM. Raspberry Pi 4 → base; computer potenti → small, medium o large-v3-turbo. I suffissi q5/q8 sono versioni compresse più leggere.
+  whisper_threads:
+    name: Thread per la trascrizione
+    description: Core della CPU usati durante una trascrizione.
+  voice_language:
+    name: Lingua dei vocali
+    description: Codice lingua (it, en, ...) oppure auto per riconoscerla da sola.
+  voice_max_seconds:
+    name: Durata massima dei vocali (secondi)
+    description: I vocali più lunghi non vengono trascritti.
   max_sends_per_hour:
     name: Invii massimi all'ora
   retention_days:

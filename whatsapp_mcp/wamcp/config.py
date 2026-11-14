@@ -18,6 +18,11 @@ _ENV = {
     "allowed_recipients": "ALLOWED_RECIPIENTS",
     "auto_allow_recent": "AUTO_ALLOW_RECENT",
     "light_browser": "LIGHT_BROWSER",
+    "voice_transcription": "VOICE_TRANSCRIPTION",
+    "whisper_model": "WHISPER_MODEL",
+    "whisper_threads": "WHISPER_THREADS",
+    "voice_language": "VOICE_LANGUAGE",
+    "voice_max_seconds": "VOICE_MAX_SECONDS",
     "max_sends_per_hour": "MAX_SENDS_PER_HOUR",
     "retention_days": "RETENTION_DAYS",
     "max_messages_per_chat": "MAX_MESSAGES_PER_CHAT",
@@ -54,6 +59,12 @@ class Config:
     auto_allow_recent: int = 10  # ultime N chat singole con contatti in rubrica; 0 = spento
     max_sends_per_hour: int = 5
     light_browser: bool = True  # Chromium alleggerito (niente immagini, meno memoria)
+    # Trascrizione locale dei vocali con whisper.cpp (solo motore browser)
+    voice_transcription: bool = False
+    whisper_model: str = "base"
+    whisper_threads: int = 4
+    voice_language: str = "it"  # codice lingua di whisper, oppure "auto"
+    voice_max_seconds: int = 120  # vocali più lunghi non vengono trascritti
     retention_days: int = 7
     max_messages_per_chat: int = 300
     draft_ttl_seconds: int = 300
@@ -112,6 +123,12 @@ def load_config(env: dict[str, str] | None = None, options_file: Path = HA_OPTIO
         ),
         auto_allow_recent=_to_int(raw.get("auto_allow_recent"), d.auto_allow_recent, 0, 50),
         light_browser=_to_bool(raw.get("light_browser", d.light_browser)),
+        voice_transcription=_to_bool(raw.get("voice_transcription", d.voice_transcription)),
+        whisper_model=str(raw.get("whisper_model") or d.whisper_model).strip().lower(),
+        whisper_threads=_to_int(raw.get("whisper_threads"), d.whisper_threads, 1, 32),
+        voice_language=(re.sub(r"[^a-z]", "", str(raw.get("voice_language") or d.voice_language).lower())
+                        or d.voice_language),
+        voice_max_seconds=_to_int(raw.get("voice_max_seconds"), d.voice_max_seconds, 10, 3600),
         max_sends_per_hour=_to_int(raw.get("max_sends_per_hour"), d.max_sends_per_hour, 0, 60),
         retention_days=_to_int(raw.get("retention_days"), d.retention_days, 1, 90),
         max_messages_per_chat=_to_int(raw.get("max_messages_per_chat"), d.max_messages_per_chat, 10, 5000),

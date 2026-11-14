@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.7
+
+- Trascrizione locale dei messaggi vocali con whisper.cpp (opzione `voice_transcription`,
+  spenta di default): nessun servizio esterno. Il vocale viene scaricato da WhatsApp Web
+  senza segnarlo come ascoltato, trascritto quando l'assistente lo legge e tenuto solo in memoria.
+- Opzioni `whisper_model` (da `tiny` a `large-v3`, anche nelle versioni compresse q5/q8),
+  `whisper_threads`, `voice_language`, `voice_max_seconds`.
+- I vocali mostrano la durata, es. "[messaggio vocale 1:23]".
+- L'installazione compila whisper.cpp (su Raspberry Pi 4 circa 10-15 minuti in piu').
+
 ## 0.3.6
 
 - Corretto l'invio bloccato per 30 secondi da una finestra di WhatsApp Web (novita'/avvisi)
