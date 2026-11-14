@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.6
+
+- Corretto l'invio bloccato per 30 secondi da una finestra di WhatsApp Web (novita'/avvisi)
+  che copriva la casella di testo: ora viene chiusa prima di scrivere, e il clic ha un
+  timeout breve con ripiego sul focus.
+- Controllo della chat aperta sempre sull'id della chat attiva, anche quando il gruppo
+  viene aperto cercandolo per nome (prima si confrontava l'intestazione, che per i gruppi
+  delle comunita' contiene i partecipanti o un nome quasi uguale, es. "Tesla Puglia & Basilicata").
+- Apertura della chat piu' robusta: prova le diverse forme del comando interno e attende
+  che la chat diventi davvero attiva.
+
 ## 0.3.5
 
 - Nuova opzione `light_browser` (attiva di default): Chromium senza immagini, in modalita'

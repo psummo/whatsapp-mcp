@@ -30,15 +30,36 @@ FAKE_WA = """<!doctype html><html><body>
       type: 'chat', body, t, notifyName: '', from: wid(remote) });
   const mario = [msg('A1', '393331112222@c.us', 'Ciao dal browser', now)];
   const anna = [msg('A2', '123@lid', 'Ciao da Anna', now)];
+  const grpMsgs = [], wrongMsgs = [];
   const chats = [
-    { id: wid('393331112222@c.us'), name: 'Mario Rossi', t: now, unreadCount: 0, msgs: coll(mario) },
-    { id: wid('123@lid'), name: 'Anna', t: now - 5, unreadCount: 1, msgs: coll(anna),
+    { id: wid('393331112222@c.us'), name: 'Mario Rossi', t: now, unreadCount: 0, msgs: coll(mario), _arr: mario },
+    { id: wid('123@lid'), name: 'Anna', t: now - 5, unreadCount: 1, msgs: coll(anna), _arr: anna,
       contact: { phoneNumber: wid('393339998888@c.us') } },
+    { id: wid('120363999@g.us'), name: 'Gruppo Test', t: now - 10, unreadCount: 0, msgs: coll(grpMsgs), _arr: grpMsgs },
+    { id: wid('120363888@g.us'), name: 'Gruppo Sbagliato', t: now - 20, unreadCount: 0, msgs: coll(wrongMsgs), _arr: wrongMsgs },
   ];
+  let activeChat = null;
+  // Finestra modale che copre la pagina (come le "novita'" di WhatsApp Web): si chiude con Esc.
+  const showDialog = () => {
+    const d = document.createElement('div');
+    d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+    d.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:9';
+    d.innerText = 'Novita di WhatsApp';
+    document.body.appendChild(d);
+  };
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') document.querySelectorAll('[role=dialog]').forEach(d => d.remove());
+  });
+  const Cmd = { openChatBottom: async ({ chat }) => {
+    if (chat.name === 'Gruppo Sbagliato') { activeChat = chats[0]; return; }  // apre la chat sbagliata
+    activeChat = chat;
+    if (chat.name === 'Gruppo Test' && !window._dlg) { window._dlg = 1; showDialog(); }
+  } };
   window.require = (name) => {
+    if (name === 'WAWebCmd') return { Cmd };
     if (name !== 'WAWebCollections') throw new Error('no');
     return { Msg: { getModelsArray: () => mario.concat(anna) },
-             Chat: { getModelsArray: () => chats,
+             Chat: { getModelsArray: () => chats, getActive: () => activeChat,
                      get: (w) => chats.find(c => c.id._serialized === (w._serialized || w)) } };
   };
   const params = new URLSearchParams(location.search);
@@ -47,6 +68,8 @@ FAKE_WA = """<!doctype html><html><body>
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       document.getElementById('sent').innerText = params.get('phone') + ':' + box.innerText;
+      if (activeChat) activeChat._arr.push({ id: { id: 'S' + Date.now(), fromMe: true }, type: 'chat',
+                                             body: box.innerText, t: now, ack: 1 });
       box.innerText = '';
     }
   });
@@ -103,7 +126,15 @@ def test_read_live_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     res = wa.chat_messages("393331112222@s.whatsapp.net", 30)
     assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser"]
 
+    t0 = time.time()
     wa.send("393331112222@s.whatsapp.net", "Arrivo alle 8")
+    # gruppo: la finestra modale comparsa all'apertura viene chiusa e il messaggio parte
+    wa.send("120363999@g.us", "Ciao gruppo")
+    assert time.time() - t0 < 20, "invio troppo lento"
+    sent = wa._run_js("() => document.getElementById('sent').innerText")
+    assert "Ciao gruppo" in sent
+    with pytest.raises(RuntimeError, match="chat aperta diversa"):
+        wa.send("120363888@g.us", "non deve partire")
     with pytest.raises(RuntimeError, match="gruppo non trovato"):
         wa.send("120363@g.us", "x")
     assert not cfg.messages_db.exists()  # nessun archivio

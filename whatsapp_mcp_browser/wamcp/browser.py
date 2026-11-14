@@ -112,16 +112,45 @@ _HELPERS_JS = r"""
 OPEN_CHAT_JS = "async (jid) => { try {" + _HELPERS_JS + r"""
   const chat = findChat(jid);
   if (!chat) return { ok: false };
+  const want = chatIdOf(chat);
   const cmd = window.require('WAWebCmd');
   const Cmd = cmd.Cmd || cmd;
-  if (Cmd.openChatBottom) await Cmd.openChatBottom({ chat });
-  else if (Cmd.openChatAt) await Cmd.openChatAt({ chat });
-  else return { ok: false };
+  // Le versioni di WhatsApp Web accettano { chat } oppure la chat diretta.
+  const calls = [];
+  if (Cmd.openChatBottom) calls.push(() => Cmd.openChatBottom({ chat }), () => Cmd.openChatBottom(chat));
+  if (Cmd.openChatAt) calls.push(() => Cmd.openChatAt({ chat }), () => Cmd.openChatAt(chat));
+  if (!calls.length) return { ok: false };
+  const activeId = () => {
+    try {
+      let a = C.Chat.getActive ? C.Chat.getActive() : null;
+      if (!a) a = C.Chat.getModelsArray().find(c => c.active);
+      return a ? chatIdOf(a) : '';
+    } catch (e) { return ''; }
+  };
   let active = '';
-  try { const a = C.Chat.getActive ? C.Chat.getActive() : null; active = a ? chatIdOf(a) : ''; } catch (e) {}
-  return { ok: true, active, want: chatIdOf(chat) };
+  for (const call of calls) {
+    try { await call(); } catch (e) { continue; }
+    // l'apertura è asincrona: aspetta che la chat attiva diventi quella voluta
+    for (let i = 0; i < 15; i++) {
+      active = activeId();
+      if (active === want) return { ok: true, active, want };
+      await new Promise(r => setTimeout(r, 200));
+    }
+  }
+  return { ok: !!active, active, want };
 } catch (e) { return { ok: false }; } }
 """
+
+# Id della chat attiva in questo momento ('' se non si riesce a leggerlo).
+ACTIVE_JS = "async () => { try {" + _HELPERS_JS + r"""
+  let a = C.Chat.getActive ? C.Chat.getActive() : null;
+  if (!a) a = C.Chat.getModelsArray().find(c => c.active);
+  return a ? chatIdOf(a) : '';
+} catch (e) { return ''; } }
+"""
+
+# Finestre modali di WhatsApp Web (novità, avvisi, ecc.) che coprono la chat.
+DIALOG_SEL = "[role='dialog'][aria-modal='true']"
 
 # Aspetta che il messaggio appena scritto risulti inviato (spunta), fino a `ms` millisecondi.
 SENT_JS = "async ([jid, text, ms]) => { try {" + _HELPERS_JS + r"""
@@ -360,15 +389,16 @@ class BrowserWhatsApp:
         except Exception as e:  # noqa: BLE001
             log.warning("Elenco chat non riuscito: %s", e)
 
-    async def _debug_shot(self, page) -> None:
+    async def _debug_shot(self, page, force: bool = False) -> None:
         now = time.time()
-        if now - getattr(self, "_last_shot", 0) < 20:
+        if not force and now - getattr(self, "_last_shot", 0) < 20:
             return
         self._last_shot = now
         try:
             path = self.cfg.data_dir / "debug.png"
             await page.screenshot(path=str(path))
-            log.warning("Nessun QR e non collegato: guarda lo screenshot %s", path)
+            if not force:
+                log.warning("Nessun QR e non collegato: guarda lo screenshot %s", path)
         except Exception:  # noqa: BLE001
             pass
 
@@ -513,6 +543,7 @@ class BrowserWhatsApp:
             if not page.url.startswith(WA_URL) or "/send" in page.url:
                 await page.goto(WA_URL, wait_until="domcontentloaded")
                 await page.wait_for_selector("#pane-side", state="attached", timeout=45000)
+            await self._dismiss_dialogs(page)
             res = await page.evaluate(OPEN_CHAT_JS, jid)
             if not (res or {}).get("ok"):
                 if jid.endswith("@s.whatsapp.net"):  # nessuna chat ancora: ripiego sul link
@@ -521,9 +552,16 @@ class BrowserWhatsApp:
                     raise RuntimeError("gruppo non trovato in WhatsApp Web")
                 res = {}
             box = page.locator("footer div[contenteditable='true']").first
-            await box.wait_for(timeout=20000)
-            await self._check_open_chat(page, name, res)
-            await box.click()
+            await box.wait_for(timeout=15000)
+            # Una finestra comparsa dopo l'apertura bloccava il clic per 30 secondi.
+            if await self._dismiss_dialogs(page):
+                await box.wait_for(timeout=5000)
+            await self._check_open_chat(page, jid, name, res)
+            try:
+                await box.click(timeout=5000)
+            except Exception:  # noqa: BLE001  (qualcosa copre ancora la casella)
+                await self._dismiss_dialogs(page)
+                await box.focus()
             await page.keyboard.insert_text(text)
             await box.press("Enter")
             try:
@@ -568,19 +606,48 @@ class BrowserWhatsApp:
         except Exception:  # noqa: BLE001
             return False
 
-    async def _check_open_chat(self, page, name: str, res: dict | None = None) -> None:
+    async def _dismiss_dialogs(self, page) -> bool:
+        """Chiude le finestre modali di WhatsApp Web (novità, avvisi) che coprono la chat.
+
+        Esc viene premuto solo se c'è una finestra modale: senza, chiuderebbe la chat aperta.
+        """
+        closed = False
+        for _ in range(3):
+            dlg = page.locator(DIALOG_SEL)
+            try:
+                if not await dlg.count() or not await dlg.first.is_visible():
+                    return closed
+                text = " ".join((await dlg.first.inner_text(timeout=2000)).split())[:160]
+            except Exception:  # noqa: BLE001
+                text = ""
+            log.info("Chiudo una finestra di WhatsApp Web: %r", text)
+            await page.keyboard.press("Escape")
+            await page.wait_for_timeout(600)
+            closed = True
+        if await page.locator(DIALOG_SEL).count():
+            await self._debug_shot(page, force=True)
+            raise RuntimeError("una finestra di WhatsApp Web blocca la chat (vedi /data/debug.png)")
+        return closed
+
+    async def _check_open_chat(self, page, jid: str, name: str, res: dict | None = None) -> None:
         """Prima di scrivere controlla che la chat aperta sia proprio quella voluta."""
         res = res or {}
-        active, want = res.get("active") or "", res.get("want") or ""
-        if active and want:  # controllo affidabile: id della chat attiva
+        want = res.get("want") or normalize_recipient(jid).replace("@s.whatsapp.net", "@c.us")
+        try:  # controllo affidabile: id della chat attiva, letto adesso
+            active = await page.evaluate(ACTIVE_JS) or ""
+        except Exception:  # noqa: BLE001
+            active = res.get("active") or ""
+        if active:
             if active != want:
-                raise RuntimeError(f"chat aperta diversa da quella voluta ({active})")
+                raise RuntimeError(f"chat aperta diversa da quella voluta ({active}, volevo {want})")
             return
         if not name:
             return
+        # Ripiego: titolo dell'intestazione. Per i gruppi gli span[title] contengono anche
+        # l'elenco dei partecipanti, quindi basta che uno dei titoli sia il nome voluto.
         titles = await page.evaluate(
-            "() => Array.from(document.querySelectorAll('#main header span[title]'))"
-            ".map(e => e.getAttribute('title'))"
+            "() => Array.from(document.querySelectorAll('#main header span[title], #main header [dir=auto]'))"
+            ".map(e => e.getAttribute('title') || e.textContent || '')"
         )
-        if titles and name not in titles:
-            raise RuntimeError(f"chat aperta diversa da quella voluta ({titles[0]!r})")
+        if titles and name.strip() not in [t.strip() for t in titles]:
+            raise RuntimeError(f"chat aperta diversa da quella voluta ({titles[0][:60]!r})")
