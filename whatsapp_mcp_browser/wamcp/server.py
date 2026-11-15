@@ -113,6 +113,7 @@ def fill_voices(source, rows: list[dict], wait: float = VOICE_WAIT_SECONDS) -> l
     """Aggiunge la trascrizione ai vocali (se il motore la offre). wait=0: solo quelle già pronte."""
     tr = getattr(source, "transcriber", None)
     voices = [r for r in rows if r.get("voice")]
+    log.debug("Vocali tra %d messaggi: %d (trascrizione %s)", len(rows), len(voices), "attiva" if tr else "spenta")
     if not tr or not voices:
         return rows
     if wait > 0:

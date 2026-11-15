@@ -78,6 +78,7 @@ class Transcriber:
         events = []
         for chat, msg_id, secs in items:
             if secs and secs > self.max_seconds:
+                log.info("Vocale di %s non trascritto: supera voice_max_seconds (%d s)", fmt_secs(secs), self.max_seconds)
                 continue
             with self._lock:
                 if msg_id in self._cache:
@@ -90,6 +91,7 @@ class Transcriber:
                     ev = self._pending[msg_id] = threading.Event()
                     self._queue.put((chat, msg_id))
             events.append(ev)
+        log.debug("Vocali da trascrivere: %d (in coda o in corso: %d)", len(items), len(events))
         deadline = time.monotonic() + max(0.0, wait)
         for ev in events:
             ev.wait(max(0.0, deadline - time.monotonic()))

@@ -103,8 +103,10 @@ _HELPERS_JS = r"""
       sender: ser(s.phoneNumber) || ser(m.author || m.from),
       senderName: s.name || s.pushname || m.notifyName || '',
       t: m.t || 0, type: m.type || '', body: m.type === 'chat' ? (m.body || '') : (m.caption || ''),
-      fileName: m.filename || '', key: m.id._serialized || '',
-      secs: (m.type === 'ptt' || m.type === 'audio') ? (Number(m.duration) || 0) : 0
+      fileName: m.filename || '', key: (m.id && (m.id._serialized || m.id.id)) || '',
+      audio: m.type === 'ptt' || m.type === 'audio' || !!m.isPtt
+             || String(m.mimetype || '').startsWith('audio/'),
+      secs: Number(m.duration) || 0
     };
   };
 """
@@ -157,7 +159,7 @@ AUDIO_JS = "async ([jid, key]) => { try {" + _HELPERS_JS + r"""
   const chat = findChat(jid);
   if (!chat) return { error: 'chat non trovata' };
   let m = chat.msgs.get ? chat.msgs.get(key) : null;
-  if (!m) m = chat.msgs.getModelsArray().find(x => x && x.id && x.id._serialized === key);
+  if (!m) m = chat.msgs.getModelsArray().find(x => x && x.id && (x.id._serialized === key || x.id.id === key));
   if (!m) return { error: 'messaggio non trovato' };
   if (!m.directPath || !m.mediaKey) {
     try { await m.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 }); } catch (e) {}
@@ -495,15 +497,18 @@ class BrowserWhatsApp:
     @staticmethod
     def to_row(d: dict) -> dict | None:
         """Messaggio letto dalla pagina -> dizionario per il server (None = da ignorare)."""
-        text = browser_text(d)
+        is_audio = bool(d.get("audio")) or d.get("type") in ("ptt", "audio")
+        text = browser_text(d) or ("[messaggio vocale]" if is_audio else "")
         if not text or str(d.get("chat", "")).startswith("status@"):
             return None
         from_me = bool(d.get("fromMe"))
         voice = None
-        if d.get("type") in ("ptt", "audio") and d.get("key"):
-            voice = {"key": d["key"], "secs": int(d.get("secs") or 0)}
+        if is_audio and d.get("key"):
+            voice = {"key": d["key"], "secs": int(float(d.get("secs") or 0))}
             if voice["secs"]:
                 text = text.replace("]", f" {fmt_secs(voice['secs'])}]", 1)
+        elif is_audio:
+            log.debug("Vocale senza id leggibile: %s", {k: d.get(k) for k in ("id", "type", "chat")})
         return {
             "chat_jid": normalize_recipient(d["chat"]),
             "chat_name": d.get("chatName", ""),
