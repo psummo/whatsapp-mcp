@@ -20,6 +20,7 @@ from wamcp.config import Config  # noqa: E402
 
 FAKE_WA = """<!doctype html><html><body>
 <div id="pane-side"></div><div id="sent"></div>
+<div id="main"><div id="msgs" style="height:80px;overflow:auto"></div></div>
 <footer><div contenteditable="true" id="box"></div></footer>
 <script>
   const now = Math.floor(Date.now() / 1000);
@@ -34,7 +35,35 @@ FAKE_WA = """<!doctype html><html><body>
                    t: now, from: wid('393331112222@c.us') },
                  // versione di WhatsApp Web senza id._serialized
                  { id: { id: 'V2', fromMe: false }, type: 'ptt', duration: '2', directPath: '/v/22',
-                   mediaKey: 'k', mimetype: 'audio/ogg; codecs=opus', t: now, from: wid('393331112222@c.us') }];
+                   mediaKey: 'k', mimetype: 'audio/ogg; codecs=opus', t: now, from: wid('393331112222@c.us') },
+                 // vocale senza pulsante play a schermo: si ripiega sul download diretto
+                 { id: { id: 'V3', fromMe: false, _serialized: 'false_393331112222@c.us_V3' }, type: 'ptt',
+                   duration: '4', directPath: '/v/333', mediaKey: 'k', noPlay: true,
+                   mimetype: 'audio/ogg; codecs=opus', t: now, from: wid('393331112222@c.us') }];
+  // Vista della chat aperta: righe con data-id e, per i vocali, il pulsante play che fa
+  // partire un lettore audio con l'audio "decifrato" (come WhatsApp Web).
+  const renderChat = (chat) => {
+    const box = document.getElementById('msgs');
+    box.innerHTML = '';
+    for (const m of chat._arr) {
+      const row = document.createElement('div');
+      row.setAttribute('data-id', m.id._serialized || m.id.id);
+      row.style.height = '30px';
+      if (m.type === 'ptt' && !m.noPlay) {
+        const b = document.createElement('button');
+        b.setAttribute('aria-label', 'Riproduci messaggio vocale');
+        b.textContent = 'play';
+        b.onclick = () => {
+          window._played = (window._played || 0) + 1;
+          const blob = new Blob([new Uint8Array([79, 103, 103, 83, 100 + m.directPath.length])], { type: 'audio/ogg' });
+          const a = new Audio(URL.createObjectURL(blob));
+          a.play().catch(() => {});
+        };
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    }
+  };
   const anna = [msg('A2', '123@lid', 'Ciao da Anna', now)];
   const grpMsgs = [], wrongMsgs = [];
   const chats = [
@@ -59,6 +88,7 @@ FAKE_WA = """<!doctype html><html><body>
   const Cmd = { openChatBottom: async ({ chat }) => {
     if (chat.name === 'Gruppo Sbagliato') { activeChat = chats[0]; return; }  // apre la chat sbagliata
     activeChat = chat;
+    renderChat(chat);
     if (chat.name === 'Gruppo Test' && !window._dlg) { window._dlg = 1; showDialog(); }
   } };
   window.require = (name) => {
@@ -135,15 +165,19 @@ def test_read_live_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     assert [u["msgs"][0]["text"] for u in unread] == ["Ciao da Anna"]
     res = wa.chat_messages("393331112222@s.whatsapp.net", 30)
     assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser", "[messaggio vocale 1:23]",
-                                                 "[messaggio vocale 0:02]"]
+                                                 "[messaggio vocale 0:02]", "[messaggio vocale 0:04]"]
     v2 = res["msgs"][2]["voice"]
     assert v2 == {"key": "V2", "secs": 2}
-    assert wa.fetch_audio("393331112222@s.whatsapp.net", "V2")[0] == b"OggS\x05"
+    # play nella chat: l'audio arriva dal lettore della pagina (byte 100 + lunghezza del percorso)
+    assert wa.fetch_audio("393331112222@s.whatsapp.net", "V2")[0] == b"OggS" + bytes([105])
+    assert wa._run_js("() => window._played") == 1
+    # senza pulsante play: ripiego sul download diretto
+    assert wa.fetch_audio("393331112222@s.whatsapp.net", "false_393331112222@c.us_V3")[0] == b"OggS\x06"
     voice = res["msgs"][1]["voice"]
     assert voice == {"key": "false_393331112222@c.us_V1", "secs": 83}
     # audio del vocale scaricato e decifrato dentro la pagina (byte restituiti intatti)
     data, mime = wa.fetch_audio("393331112222@s.whatsapp.net", voice["key"])
-    assert data == b"OggS\x04" and mime.startswith("audio/ogg")
+    assert data == b"OggS" + bytes([104]) and mime.startswith("audio/ogg")
     with pytest.raises(RuntimeError, match="messaggio non trovato"):
         wa.fetch_audio("393331112222@s.whatsapp.net", "nessuno")
 

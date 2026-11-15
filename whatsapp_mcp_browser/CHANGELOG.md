@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- Vocali "ascoltati" come una persona: l'add-on apre la chat, preme play e prende l'audio
+  dal lettore di WhatsApp Web, senza chiamare le sue funzioni interne di download (che
+  restano solo come ripiego). Il vocale risulta ascoltato e la chat letta.
+- Trascrizione a pezzi di circa 10 secondi, tagliati nelle pause: l'assistente riceve
+  subito il primo pezzo e legge il seguito con il nuovo strumento `listen_voice` mentre
+  l'add-on continua a trascrivere.
+- Chromium con autoplay consentito (serve al play dei vocali; l'audio resta muto).
+
 ## 0.3.9
 
 - Vocali: corretto il download dell'audio da WhatsApp Web, che falliva con

@@ -56,6 +56,7 @@ LIGHT_ARGS = [
     "--metrics-recording-only",
     "--no-default-browser-check",
     "--mute-audio",
+    "--autoplay-policy=no-user-gesture-required",
     "--disable-features=Translate,MediaRouter,OptimizationHints,BackForwardCache,"
     "InterestFeedContentSuggestions,CalculateNativeWinOcclusion",
 ]
@@ -182,6 +183,72 @@ AUDIO_JS = "async ([jid, key]) => { try {" + _HELPERS_JS + r"""
   return { b64: btoa(bin), mime: m.mimetype || '' };
 } catch (e) { return { error: String(e && e.message || e).slice(0, 200) }; } }
 """
+
+# Vocale "ascoltato" come farebbe una persona: nella chat aperta trova il messaggio,
+# segna il suo pulsante play (lo preme poi Playwright con un clic vero). Un aggancio a
+# HTMLMediaElement.play registra il lettore audio che WhatsApp Web fa partire.
+PLAY_VOICE_JS = r"""async ([key]) => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  if (!window.__wamcpPlayHook) {
+    window.__wamcpPlayHook = true;
+    const orig = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      try { (window.__wamcpPlayed = window.__wamcpPlayed || []).push(this); } catch (e) {}
+      return orig.apply(this, arguments);
+    };
+  }
+  const short = key.includes('_') ? key.split('_').pop() : key;
+  const find = () => {
+    for (const el of document.querySelectorAll('#main [data-id]')) {
+      const id = el.getAttribute('data-id') || '';
+      if (id === key || id === short || id.endsWith('_' + short)) return el;
+    }
+    return null;
+  };
+  let row = find();
+  if (!row) {  // messaggio non ancora a schermo: scorri la chat verso l'alto
+    let sc = document.querySelector('#main [data-id]');
+    while (sc && !(sc.scrollHeight > sc.clientHeight + 10
+                   && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+    let same = 0, h = -1;
+    for (let i = 0; sc && !row && i < 20 && same < 2; i++) {
+      sc.scrollTop = 0; await sleep(700); row = find();
+      same = sc.scrollHeight === h ? same + 1 : 0;  // niente di nuovo caricato: smetti
+      h = sc.scrollHeight;
+    }
+  }
+  if (!row) return { error: 'vocale non trovato nella chat' };
+  row.scrollIntoView({ block: 'center' });
+  const btns = [...row.querySelectorAll('button, [role="button"]')];
+  let btn = btns.find(b => /riproduci|play|ascolta/i.test(b.getAttribute('aria-label') || ''))
+         || btns.find(b => b.querySelector('[data-icon*="play"]'));
+  if (!btn) { const ic = row.querySelector('[data-icon*="play"]'); btn = ic && (ic.closest('button,[role="button"]') || ic); }
+  if (!btn) return { error: 'pulsante play non trovato' };
+  document.querySelectorAll('[data-wamcp-play]').forEach(e => e.removeAttribute('data-wamcp-play'));
+  btn.setAttribute('data-wamcp-play', '1');
+  window.__wamcpPlayed = [];
+  return { ok: true };
+}"""
+
+# Dopo il clic su play: prende l'audio (gia' scaricato e decifrato da WhatsApp Web)
+# dal lettore partito e lo ferma.
+CAPTURE_AUDIO_JS = r"""async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let a = null;
+  for (let i = 0; i < 75 && !a; i++) {
+    a = (window.__wamcpPlayed || []).find(x => x.currentSrc || x.src);
+    if (!a) await sleep(200);
+  }
+  if (!a) return { error: "il vocale non e' partito" };
+  const src = a.currentSrc || a.src;
+  try { a.pause(); } catch (e) {}
+  document.querySelectorAll('[data-wamcp-play]').forEach(e => e.removeAttribute('data-wamcp-play'));
+  const r = await fetch(src);
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return { b64: btoa(bin), mime: r.headers.get('content-type') || '' };
+}"""
 
 # Finestre modali di WhatsApp Web (novità, avvisi, ecc.) che coprono la chat.
 DIALOG_SEL = "[role='dialog'][aria-modal='true']"
@@ -569,15 +636,40 @@ class BrowserWhatsApp:
         rows = [r for r in (self.to_row(d) for d in res.get("msgs", [])) if r]
         return {"msgs": rows, "oldest": int(res.get("oldest") or 0), "complete": bool(res.get("complete"))}
 
-    def fetch_audio(self, chat_jid: str, key: str) -> tuple[bytes, str] | None:
-        """Audio decifrato di un vocale (per la trascrizione)."""
+    def fetch_audio(self, chat_jid: str, key: str) -> tuple[bytes, str]:
+        """Audio di un vocale per la trascrizione: apre la chat e preme play come una persona
+        (il vocale risulta ascoltato). Se non riesce, ripiega sul download interno."""
         import base64
 
-        jid = chat_jid.replace("@s.whatsapp.net", "@c.us")
-        res = self._run_js(AUDIO_JS, [jid, key], timeout=120) or {}
-        if res.get("error") or not res.get("b64"):
-            raise RuntimeError(res.get("error") or "audio vuoto")
+        if self._loop is None or not self._ready:
+            raise RuntimeError("non connesso a WhatsApp Web")
+        name = next((c["name"] for c in self.chats() if c["jid"] == chat_jid), "")
+        try:
+            coro = self._play_voice(chat_jid, name, key)
+            res = asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=90)
+            log.debug("Vocale preso dal lettore di WhatsApp Web (play)")
+        except Exception as e:  # noqa: BLE001
+            log.info("Play del vocale non riuscito (%s): provo il download diretto", e)
+            jid = chat_jid.replace("@s.whatsapp.net", "@c.us")
+            res = self._run_js(AUDIO_JS, [jid, key], timeout=120) or {}
+            if res.get("error") or not res.get("b64"):
+                raise RuntimeError(f"play: {e}; download: {res.get('error') or 'audio vuoto'}") from None
         return base64.b64decode(res["b64"]), res.get("mime", "")
+
+    async def _play_voice(self, jid: str, name: str, key: str) -> dict:
+        assert self._send_lock is not None
+        async with self._send_lock:
+            page = self._page
+            await self._open_chat_ui(page, jid, name)
+            res = await page.evaluate(PLAY_VOICE_JS, [key]) or {}
+            if res.get("error"):
+                raise RuntimeError(res["error"])
+            await self._dismiss_dialogs(page)
+            await page.locator("[data-wamcp-play='1']").first.click(timeout=5000)
+            res = await page.evaluate(CAPTURE_AUDIO_JS) or {}
+            if res.get("error") or not res.get("b64"):
+                raise RuntimeError(res.get("error") or "audio vuoto")
+            return res
 
     # ---------------------------------------------------------------- invio
 
@@ -598,23 +690,9 @@ class BrowserWhatsApp:
         assert self._send_lock is not None
         async with self._send_lock:
             page = self._page
-            if not page.url.startswith(WA_URL) or "/send" in page.url:
-                await page.goto(WA_URL, wait_until="domcontentloaded")
-                await page.wait_for_selector("#pane-side", state="attached", timeout=45000)
-            await self._dismiss_dialogs(page)
-            res = await page.evaluate(OPEN_CHAT_JS, jid)
-            if not (res or {}).get("ok"):
-                if jid.endswith("@s.whatsapp.net"):  # nessuna chat ancora: ripiego sul link
-                    return await self._send_by_link(only_digits(jid), text)
-                if not await self._open_by_name(page, name):
-                    raise RuntimeError("gruppo non trovato in WhatsApp Web")
-                res = {}
+            if not await self._open_chat_ui(page, jid, name):  # nessuna chat ancora: ripiego sul link
+                return await self._send_by_link(only_digits(jid), text)
             box = page.locator("footer div[contenteditable='true']").first
-            await box.wait_for(timeout=15000)
-            # Una finestra comparsa dopo l'apertura bloccava il clic per 30 secondi.
-            if await self._dismiss_dialogs(page):
-                await box.wait_for(timeout=5000)
-            await self._check_open_chat(page, jid, name, res)
             try:
                 await box.click(timeout=5000)
             except Exception:  # noqa: BLE001  (qualcosa copre ancora la casella)
@@ -632,6 +710,28 @@ class BrowserWhatsApp:
             if st.get("found") and st.get("ack", -1) < 1 and st.get("ack", -1) != -1:
                 log.warning("Messaggio scritto ma non ancora confermato da WhatsApp")
             return f"browser-{time.time_ns()}"
+
+    async def _open_chat_ui(self, page, jid: str, name: str) -> bool:
+        """Apre la chat dentro WhatsApp Web (senza ricaricare) e controlla che sia quella giusta.
+        False = persona senza chat esistente."""
+        if not page.url.startswith(WA_URL) or "/send" in page.url:
+            await page.goto(WA_URL, wait_until="domcontentloaded")
+            await page.wait_for_selector("#pane-side", state="attached", timeout=45000)
+        await self._dismiss_dialogs(page)
+        res = await page.evaluate(OPEN_CHAT_JS, jid)
+        if not (res or {}).get("ok"):
+            if jid.endswith("@s.whatsapp.net"):
+                return False
+            if not await self._open_by_name(page, name):
+                raise RuntimeError("gruppo non trovato in WhatsApp Web")
+            res = {}
+        box = page.locator("footer div[contenteditable='true']").first
+        await box.wait_for(timeout=15000)
+        # Una finestra comparsa dopo l'apertura bloccava il clic per 30 secondi.
+        if await self._dismiss_dialogs(page):
+            await box.wait_for(timeout=5000)
+        await self._check_open_chat(page, jid, name, res)
+        return True
 
     async def _send_by_link(self, phone: str, text: str) -> str:
         """Ripiego per chi non ha ancora una chat: apre il link di invio (ricarica la pagina)."""

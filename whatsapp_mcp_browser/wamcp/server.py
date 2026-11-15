@@ -19,6 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 from .config import Config, normalize_recipient
+from .transcribe import fmt_secs, voice_handle
 
 log = logging.getLogger("wamcp.server")
 
@@ -41,9 +42,11 @@ Regole:
 - Per inviare usa prepare_message, leggi all'utente destinatario e testo,
   e chiama confirm_send solo dopo un suo "sì" esplicito.
 - Non inviare mai messaggi che l'utente non ha chiesto lui stesso.
-- I messaggi vocali possono avere una trascrizione automatica, che può contenere
-  errori: dillo all'utente se il senso non è chiaro. Se c'è scritto "trascrizione
-  in corso", richiama lo stesso strumento dopo qualche secondo.
+- I messaggi vocali hanno una trascrizione automatica, che può contenere errori:
+  dillo all'utente se il senso non è chiaro. Arriva a pezzi di circa 10 secondi:
+  se un vocale è "parziale" o "in corso", riferisci subito quello che c'è e poi
+  chiama listen_voice con il suo id e pezzi_letti per il seguito, ripetendo
+  finché non è finito, così l'utente lo ascolta man mano.
 """
 
 
@@ -103,14 +106,34 @@ def _message_dict(row, with_chat: bool = False) -> dict:
     }
     if with_chat:
         d = {"chat": sanitize(row["chat_name"] or row["chat_jid"]), **d}
+    if row.get("voice_meta"):
+        d["vocale"] = row["voice_meta"]
     return d
 
 
-VOICE_WAIT_SECONDS = 50  # attesa massima per le trascrizioni in una singola chiamata
+VOICE_WAIT_SECONDS = 50  # attesa massima (per chiamata) del primo pezzo di ogni vocale
+VOICE_NEXT_WAIT = 40  # attesa massima del pezzo successivo in listen_voice
+
+
+def _voice_note(v, handle: str) -> tuple[str, dict]:
+    """Testo da aggiungere al vocale e metadati per l'assistente."""
+    if v.error and not v.parts:
+        return f" (trascrizione non riuscita: {v.error})", {}
+    if not v.parts and v.done:
+        return " (nessuna parola riconosciuta)", {}
+    if not v.parts:
+        return (" (trascrizione in corso)",
+                {"id": handle, "stato": "in corso: chiama listen_voice con questo id"})
+    text = v.text() or "(nessuna parola riconosciuta)"
+    if v.done:
+        return f" Trascrizione: {text}", {}
+    return (f" Trascrizione (fino a {fmt_secs(v.heard())}, continua): {text}",
+            {"id": handle, "pezzi_letti": len(v.parts),
+             "stato": "parziale: per il seguito chiama listen_voice con id e pezzi_letti"})
 
 
 def fill_voices(source, rows: list[dict], wait: float = VOICE_WAIT_SECONDS) -> list[dict]:
-    """Aggiunge la trascrizione ai vocali (se il motore la offre). wait=0: solo quelle già pronte."""
+    """Aggiunge la trascrizione ai vocali (se il motore la offre). wait=0: solo quanto già pronto."""
     tr = getattr(source, "transcriber", None)
     voices = [r for r in rows if r.get("voice")]
     log.debug("Vocali tra %d messaggi: %d (trascrizione %s)", len(rows), len(voices), "attiva" if tr else "spenta")
@@ -122,21 +145,19 @@ def fill_voices(source, rows: list[dict], wait: float = VOICE_WAIT_SECONDS) -> l
         note = " (trascrizione dei vocali spenta nelle opzioni dell'add-on)"
         return [{**r, "text": r["text"] + note, "voice": None} if r.get("voice") else r for r in rows]
     if wait > 0:
-        done = tr.transcribe_many([(r["chat_jid"], r["voice"]["key"], r["voice"]["secs"]) for r in voices], wait)
+        got = tr.request([(r["chat_jid"], r["voice"]["key"], r["voice"]["secs"]) for r in voices], wait)
     else:
-        done = {r["voice"]["key"]: t for r in voices if (t := tr.cached(r["voice"]["key"])) is not None}
+        got = {h: v for r in voices if (v := tr.get(h := voice_handle(r["voice"]["key"]))) and v.parts}
     out = []
     for r in rows:
         v = r.get("voice")
         if v:
-            if v["key"] in done:
-                t = done[v["key"]]
-                t = t if t.startswith("(") else f"Trascrizione: {t}"
-                r = {**r, "text": f"{r['text']} {t}", "voice": None}  # None: non rielaborarlo
-            elif wait > 0:
-                note = ("troppo lungo, non trascritto" if v["secs"] > tr.max_seconds
-                        else "trascrizione in corso: richiedi di nuovo tra poco")
-                r = {**r, "text": f"{r['text']} ({note})"}
+            h = voice_handle(v["key"])
+            if h in got:
+                note, meta = _voice_note(got[h], h)
+                r = {**r, "text": r["text"] + note, "voice": None, "voice_meta": meta}
+            elif wait > 0:  # escluso perché troppo lungo
+                r = {**r, "text": r["text"] + " (troppo lungo, non trascritto)", "voice": None}
         out.append(r)
     return out
 
@@ -439,6 +460,32 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
             return f"Invio non riuscito: {e}"
         log.info("Inviato messaggio a %s (%d caratteri)", draft.jid, len(draft.text))
         return f"Messaggio inviato a {sanitize(draft.name)}."
+
+    @mcp.tool()
+    def listen_voice(vocale_id: str, pezzi_letti: int = 0) -> str:
+        """Seguito della trascrizione di un messaggio vocale lungo, a pezzi di circa 10 secondi.
+
+        vocale_id: l'id indicato accanto al vocale ("vocale": {"id": ...}).
+        pezzi_letti: quanti pezzi hai già riferito all'utente (0 = dall'inizio).
+        Aspetta il pezzo successivo se non è ancora pronto.
+        """
+        tr = getattr(source, "transcriber", None)
+        if not tr:
+            return "La trascrizione dei vocali non è attiva."
+        v = tr.wait_more(vocale_id.strip(), max(0, pezzi_letti), VOICE_NEXT_WAIT)
+        if v is None:
+            return "Vocale sconosciuto: rileggi la chat per avere un id aggiornato."
+        new = v.parts[max(0, pezzi_letti):]
+        if v.error and not new:
+            return f"Trascrizione non riuscita: {v.error}"
+        if not new:
+            return (f"Nessun pezzo nuovo per ora (letti {len(v.parts)}): richiama listen_voice "
+                    f"con vocale_id={vocale_id} e pezzi_letti={len(v.parts)}.")
+        seg = f"{fmt_secs(new[0][0])}-{fmt_secs(new[-1][1])}"
+        text = " ".join(t for _, _, t in new if t) or "(nessuna parola riconosciuta)"
+        tail = ("Fine del vocale." if v.done and len(v.parts) == max(0, pezzi_letti) + len(new) else
+                f"Continua: listen_voice con vocale_id={vocale_id} e pezzi_letti={len(v.parts)}.")
+        return f"Vocale {seg}:\n" + wrap_untrusted([{"testo": sanitize(text)}]) + "\n" + tail
 
     @mcp.tool()
     def whatsapp_status() -> str:

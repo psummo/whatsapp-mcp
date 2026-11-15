@@ -64,7 +64,8 @@ segnala e salva una schermata in `/data/debug.png`.
 
 Strumenti: `unread_messages`, `list_chats`, `list_messages`,
 `search_messages` (una chat alla volta; se non la dici, l'assistente la
-chiede), `prepare_message` + `confirm_send`, `whatsapp_status`.
+chiede), `listen_voice` (seguito dei vocali trascritti), `prepare_message` +
+`confirm_send`, `whatsapp_status`.
 
 ## Opzioni
 
@@ -93,9 +94,13 @@ Con `voice_transcription: true` i vocali vengono trascritti sul dispositivo
 che fa girare l'add-on, con [whisper.cpp](https://github.com/ggml-org/whisper.cpp):
 nessun servizio esterno, nessun abbonamento.
 
-- Un vocale viene trascritto solo quando l'assistente lo legge, uno alla
-  volta. Se ci vuole più di circa 50 secondi l'assistente riceve
-  "trascrizione in corso" e, richiedendo dopo poco, trova il testo.
+- Un vocale viene trascritto solo quando l'assistente lo legge. L'add-on apre la
+  chat in WhatsApp Web e preme play, come faresti tu: **il vocale risulta
+  ascoltato** (microfono blu) e la chat letta. Se il play non riesce, ripiega sul
+  download diretto (che non lascia tracce).
+- La trascrizione procede a pezzi di circa 10 secondi, tagliati nelle pause: il
+  primo pezzo arriva subito all'assistente, che lo riferisce e chiede il seguito
+  (strumento `listen_voice`) mentre l'add-on trascrive i pezzi successivi.
 - La trascrizione resta solo in memoria (si perde al riavvio dell'add-on);
   l'audio passa da file temporanei cancellati subito.
 - Al primo uso il modello scelto viene scaricato da Hugging Face in
