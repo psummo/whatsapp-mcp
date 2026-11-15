@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.8
+
+- Vocali: riconoscimento piu' robusto (anche dal tipo di file audio) e id del messaggio
+  con ripiego (alcune versioni di WhatsApp Web non danno l'id completo): prima il vocale
+  restava "[messaggio vocale]" e non veniva mai trascritto.
+- Se la trascrizione e' spenta nelle opzioni, l'assistente lo legge accanto al vocale.
+- Log: all'avvio dice se la trascrizione e' attiva e con quale modello; in modalita' debug
+  dice quanti vocali trova in ogni lettura; segnala i vocali saltati perche' troppo lunghi.
+
 ## 0.3.7
 
 - Trascrizione locale dei messaggi vocali con whisper.cpp (opzione `voice_transcription`,

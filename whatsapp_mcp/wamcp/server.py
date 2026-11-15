@@ -114,8 +114,13 @@ def fill_voices(source, rows: list[dict], wait: float = VOICE_WAIT_SECONDS) -> l
     tr = getattr(source, "transcriber", None)
     voices = [r for r in rows if r.get("voice")]
     log.debug("Vocali tra %d messaggi: %d (trascrizione %s)", len(rows), len(voices), "attiva" if tr else "spenta")
-    if not tr or not voices:
+    if not voices:
         return rows
+    if not tr:  # il motore legge i vocali ma la trascrizione è spenta: dillo, invece di tacere
+        if not getattr(source, "transcriber_available", False):
+            return rows
+        note = " (trascrizione dei vocali spenta nelle opzioni dell'add-on)"
+        return [{**r, "text": r["text"] + note, "voice": None} if r.get("voice") else r for r in rows]
     if wait > 0:
         done = tr.transcribe_many([(r["chat_jid"], r["voice"]["key"], r["voice"]["secs"]) for r in voices], wait)
     else:

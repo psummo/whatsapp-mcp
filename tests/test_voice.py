@@ -123,6 +123,9 @@ def test_fill_voices(tmp_path):
     assert fill_voices(FakeSource(tr), again, wait=10) == again
     # motore senza trascrizione: invariato
     assert fill_voices(object(), [row("v1")]) == [row("v1")]
+    # motore browser con trascrizione spenta: lo dice
+    off = type("Off", (), {"transcriber": None, "transcriber_available": True})()
+    assert "spenta" in fill_voices(off, [row("v1")])[0]["text"]
 
 
 def test_to_row_voice_has_key_and_duration():

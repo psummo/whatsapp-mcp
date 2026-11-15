@@ -31,7 +31,10 @@ FAKE_WA = """<!doctype html><html><body>
   const mario = [msg('A1', '393331112222@c.us', 'Ciao dal browser', now),
                  { id: { id: 'V1', fromMe: false, _serialized: 'false_393331112222@c.us_V1' }, type: 'ptt',
                    duration: '83', directPath: '/v/1', mediaKey: 'k', mimetype: 'audio/ogg; codecs=opus',
-                   t: now, from: wid('393331112222@c.us') }];
+                   t: now, from: wid('393331112222@c.us') },
+                 // versione di WhatsApp Web senza id._serialized
+                 { id: { id: 'V2', fromMe: false }, type: 'ptt', duration: '2', directPath: '/v/22',
+                   mediaKey: 'k', mimetype: 'audio/ogg; codecs=opus', t: now, from: wid('393331112222@c.us') }];
   const anna = [msg('A2', '123@lid', 'Ciao da Anna', now)];
   const grpMsgs = [], wrongMsgs = [];
   const chats = [
@@ -129,7 +132,11 @@ def test_read_live_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     unread = wa.unread(10)
     assert [u["msgs"][0]["text"] for u in unread] == ["Ciao da Anna"]
     res = wa.chat_messages("393331112222@s.whatsapp.net", 30)
-    assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser", "[messaggio vocale 1:23]"]
+    assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser", "[messaggio vocale 1:23]",
+                                                 "[messaggio vocale 0:02]"]
+    v2 = res["msgs"][2]["voice"]
+    assert v2 == {"key": "V2", "secs": 2}
+    assert wa.fetch_audio("393331112222@s.whatsapp.net", "V2")[0] == b"OggS\x05"
     voice = res["msgs"][1]["voice"]
     assert voice == {"key": "false_393331112222@c.us_V1", "secs": 83}
     # audio del vocale scaricato e decifrato dentro la pagina (byte restituiti intatti)
