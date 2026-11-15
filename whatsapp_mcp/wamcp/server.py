@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -507,10 +508,11 @@ INGRESS_GATEWAY = "172.30.32.2"  # gateway ingress del Supervisor
 class TokenAuth:
     """Middleware ASGI: token come 'Authorization: Bearer …' o parametro '?token='."""
 
-    def __init__(self, app, token: str, qr_path=None):
+    def __init__(self, app, token: str, qr_path=None, screen=None):
         self.app = app
         self.token = token.encode()
         self.qr_path = qr_path
+        self.screen = screen  # funzione -> JPEG di Chromium (solo motore browser)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":  # lifespan
@@ -525,6 +527,13 @@ class TokenAuth:
             if (scope.get("client") or ("",))[0] == INGRESS_GATEWAY:
                 await self._serve_qr(send, "/qr.png" if path == "/qr.png" else "/qr", b"")
                 return
+        if self.screen is not None and path in ("/screen", "/screen.jpg"):
+            # Schermo di Chromium: solo dall'ingress (mostra le chat, quindi niente accesso col token).
+            if (scope.get("client") or ("",))[0] != INGRESS_GATEWAY:
+                await self._reply(send, 404, b"not found")
+                return
+            await self._serve_screen(send, path)
+            return
         supplied = b""
         for k, v in scope.get("headers", []):
             if k == b"authorization" and v[:7].lower() == b"bearer ":
@@ -549,7 +558,9 @@ class TokenAuth:
                 b"<body style='margin:0;background:#fff;text-align:center;font-family:sans-serif'>"
                 b"<p>WhatsApp &gt; Dispositivi collegati &gt; Collega un dispositivo</p>"
                 b"<img src='qr.png" + qs + b"' style='width:min(90vmin,520px);image-rendering:pixelated'>"
-                b"<p>Se l'immagine non c'e', il QR non e' (piu') richiesto.</p></body>"
+                b"<p>Se l'immagine non c'e', il QR non e' (piu') richiesto.</p>"
+                + (b"<p><a href='screen'>Schermo di WhatsApp Web (Chromium)</a></p>" if self.screen and not qs else b"")
+                + b"</body>"
             )
             await self._reply(send, 200, html, b"text/html; charset=utf-8")
             return
@@ -559,6 +570,28 @@ class TokenAuth:
             await self._reply(send, 404, b"nessun QR")
             return
         await self._reply(send, 200, data, b"image/png")
+
+    async def _serve_screen(self, send, path: str):
+        """Pagina che mostra lo schermo di Chromium, aggiornato ogni 5 secondi."""
+        if path == "/screen":
+            html = (
+                b"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                b"<title>Schermo WhatsApp Web</title>"
+                b"<body style='margin:0;background:#222;color:#ddd;font-family:sans-serif;text-align:center'>"
+                b"<p style='margin:6px'>Schermo di Chromium, aggiornato ogni 5 secondi "
+                b"<a style='color:#8cf' href='screen.jpg' download='whatsapp-web.jpg'>scarica</a></p>"
+                b"<img id=s src='screen.jpg' style='max-width:100%'>"
+                b"<script>setInterval(()=>{document.getElementById('s').src='screen.jpg?'+Date.now()},5000)</script>"
+                b"</body>"
+            )
+            await self._reply(send, 200, html, b"text/html; charset=utf-8")
+            return
+        try:
+            data = await asyncio.to_thread(self.screen)
+        except Exception as e:  # noqa: BLE001
+            await self._reply(send, 503, f"screenshot non disponibile: {e}".encode())
+            return
+        await self._reply(send, 200, data, b"image/jpeg")
 
     @staticmethod
     async def _reply(send, status: int, body: bytes, ctype: bytes = b"text/plain"):
@@ -576,4 +609,5 @@ def build_app(cfg: Config, source: Source, sender: Sender):
         # L'accesso è protetto dal token; il controllo sull'Host bloccherebbe il tunnel.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    return TokenAuth(app, cfg.mcp_token, qr_path=cfg.data_dir / "qr.png")
+    return TokenAuth(app, cfg.mcp_token, qr_path=cfg.data_dir / "qr.png",
+                     screen=getattr(source, "screenshot", None))

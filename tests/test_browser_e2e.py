@@ -187,6 +187,8 @@ def test_read_live_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     assert "393339998888@s.whatsapp.net" in chats, "LID non convertito"
     unread = wa.unread(10)
     assert [u["msgs"][0]["text"] for u in unread] == ["Ciao da Anna"]
+    shot = wa.screenshot()
+    assert shot[:2] == b"\xff\xd8" and len(shot) > 1000, "screenshot JPEG di Chromium"
     res = wa.chat_messages("393331112222@s.whatsapp.net", 30)
     assert [m["text"] for m in res["msgs"]] == ["Ciao dal browser", "[messaggio vocale 1:23]",
                                                  "[messaggio vocale 0:02]", "[messaggio vocale 0:04]",

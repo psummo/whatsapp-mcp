@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+
+- Nuova pagina "Schermo di WhatsApp Web" nell'interfaccia web dell'add-on: screenshot di
+  Chromium preso al momento, aggiornato ogni 5 secondi e scaricabile. Solo dall'ingress di
+  Home Assistant (mostra le chat), mai dall'indirizzo pubblico.
+
 ## 0.4.2
 
 - Vocali: rileggendo la chat la trascrizione va avanti di un pezzo (ripiego per gli assistenti

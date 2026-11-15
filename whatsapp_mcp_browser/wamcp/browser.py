@@ -719,6 +719,14 @@ class BrowserWhatsApp:
     def status(self) -> dict:
         return {"connected": self._ready, "logged_out": False}
 
+    def screenshot(self) -> bytes:
+        """Screenshot (JPEG) di quello che Chromium sta mostrando adesso."""
+        page = getattr(self, "_page", None)
+        if self._loop is None or page is None:
+            raise RuntimeError("Chromium non ancora avviato")
+        coro = page.screenshot(type="jpeg", quality=70)
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=30)
+
     def send(self, to_jid: str, text: str) -> str:
         if self._loop is None or not self._ready:
             raise RuntimeError("non connesso a WhatsApp Web")

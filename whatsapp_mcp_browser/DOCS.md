@@ -38,6 +38,13 @@ Se WhatsApp Web smette di proporre QR ("Ricarica il codice"), riavvia
 l'add-on. Se dopo 30 secondi non compaiono né QR né chat, il log lo
 segnala e salva una schermata in `/data/debug.png`.
 
+**Vedere cosa mostra Chromium:** apri l'interfaccia web dell'add-on (pulsante
+**Apri interfaccia web** o voce nella barra laterale) e segui il link
+**Schermo di WhatsApp Web**: uno screenshot preso al momento, aggiornato ogni
+5 secondi e scaricabile. La pagina mostra le tue chat, per questo è
+raggiungibile solo dall'interfaccia di Home Assistant (con il tuo login),
+mai dall'indirizzo pubblico con il token.
+
 ## Esporlo con Cloudflare Tunnel
 
 1. Installa l'add-on **Cloudflared**

@@ -261,3 +261,37 @@ def test_qr_via_ingress_without_token(tmp_path):
     assert asyncio.run(call("/", INGRESS_GATEWAY)) == 200
     assert asyncio.run(call("/qr.png", INGRESS_GATEWAY)) == 200
     assert asyncio.run(call("/", "192.168.1.5")) == 401
+
+
+def test_screen_only_from_ingress(tmp_path):
+    """Schermo di Chromium: visibile dall'ingress di Home Assistant, mai col token da fuori."""
+    import asyncio
+
+    from wamcp.server import INGRESS_GATEWAY, TokenAuth
+
+    sent = []
+
+    async def app(scope, receive, send):  # pragma: no cover
+        raise AssertionError
+
+    async def send(msg):
+        sent.append(msg)
+
+    mw = TokenAuth(app, "t" * 30, qr_path=tmp_path / "qr.png", screen=lambda: b"\xff\xd8jpeg")
+
+    async def call(path, ip, qs=b""):
+        sent.clear()
+        await mw({"type": "http", "path": path, "query_string": qs, "headers": [],
+                  "client": (ip, 1)}, None, send)
+        return sent[0]["status"], sent[1]["body"]
+
+    status, body = asyncio.run(call("/screen.jpg", INGRESS_GATEWAY))
+    assert status == 200 and body == b"\xff\xd8jpeg"
+    assert b"screen.jpg" in asyncio.run(call("/screen", INGRESS_GATEWAY))[1]
+    assert b"screen" in asyncio.run(call("/", INGRESS_GATEWAY))[1]
+    assert asyncio.run(call("/screen.jpg", "192.168.1.5", b"token=" + b"t" * 30))[0] == 404
+
+    def broken():
+        raise RuntimeError("Chromium non ancora avviato")
+    mw.screen = broken
+    assert asyncio.run(call("/screen.jpg", INGRESS_GATEWAY))[0] == 503
