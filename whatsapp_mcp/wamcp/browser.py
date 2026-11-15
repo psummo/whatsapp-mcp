@@ -166,10 +166,15 @@ AUDIO_JS = "async ([jid, key]) => { try {" + _HELPERS_JS + r"""
   }
   const DM = window.require('WAWebDownloadManager');
   const dm = DM.downloadManager || DM;
+  // WhatsApp Web registra metriche interne durante il download (downloadQpl): senza
+  // questo oggetto finto fallisce con "reading 'addAnnotations'" (stessa correzione
+  // di whatsapp-web.js).
+  const qpl = { addAnnotations() { return this; }, addPoint() { return this; },
+                addAnnotation() { return this; }, markerPoint() { return this; } };
   const buf = await dm.downloadAndMaybeDecrypt({
     directPath: m.directPath, encFilehash: m.encFilehash, filehash: m.filehash,
     mediaKey: m.mediaKey, mediaKeyTimestamp: m.mediaKeyTimestamp, type: m.type,
-    signal: (new AbortController()).signal
+    signal: (new AbortController()).signal, downloadQpl: qpl
   });
   const bytes = new Uint8Array(buf);
   let bin = '';

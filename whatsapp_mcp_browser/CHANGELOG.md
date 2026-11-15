@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.9
+
+- Vocali: corretto il download dell'audio da WhatsApp Web, che falliva con
+  "Cannot read properties of undefined (reading 'addAnnotations')" (manca il parametro
+  downloadQpl richiesto dalle versioni recenti; stessa correzione di whatsapp-web.js).
+
 ## 0.3.8
 
 - Vocali: riconoscimento piu' robusto (anche dal tipo di file audio) e id del messaggio

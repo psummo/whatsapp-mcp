@@ -64,7 +64,9 @@ FAKE_WA = """<!doctype html><html><body>
   window.require = (name) => {
     if (name === 'WAWebCmd') return { Cmd };
     if (name === 'WAWebDownloadManager') return { downloadManager: {
-      downloadAndMaybeDecrypt: async (o) => new Uint8Array([79, 103, 103, 83, o.directPath.length]).buffer } };
+      downloadAndMaybeDecrypt: async (o) => {
+        o.downloadQpl.addAnnotations({});  // come WhatsApp Web: senza downloadQpl fallisce
+        return new Uint8Array([79, 103, 103, 83, o.directPath.length]).buffer; } } };
     if (name !== 'WAWebCollections') throw new Error('no');
     return { Msg: { getModelsArray: () => mario.concat(anna) },
              Chat: { getModelsArray: () => chats, getActive: () => activeChat,
