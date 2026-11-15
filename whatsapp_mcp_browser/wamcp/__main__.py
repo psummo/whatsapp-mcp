@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import logging
 import sys
 import threading
@@ -53,6 +54,15 @@ def main() -> None:
         threading.Thread(target=_retention_loop, args=(store, cfg.retention_days, log), daemon=True).start()
         log.info("Motore WhatsApp: neonize (archivio %d giorni)", cfg.retention_days)
     wa.start()
+
+    if cfg.backend == "browser":
+        if not cfg.voice_transcription:
+            log.info("Trascrizione dei vocali: spenta (opzione voice_transcription)")
+        elif not shutil.which("whisper-cli"):
+            log.warning("Trascrizione dei vocali attiva ma whisper-cli non è installato: ricostruisci l'add-on")
+        else:
+            log.info("Trascrizione dei vocali: attiva (modello %s, %d thread, lingua %s, max %d s)",
+                     cfg.whisper_model, cfg.whisper_threads, cfg.voice_language, cfg.voice_max_seconds)
 
     log.info(
         "Server MCP su %s:%d/mcp, destinatari in lista: %d, contatti recenti automatici: %d",
