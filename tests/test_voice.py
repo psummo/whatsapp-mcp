@@ -227,6 +227,12 @@ def test_listen_voice_tool_reads_pieces_in_order(tmp_path):
             break
         read = int(res.rsplit("pezzi_letti=", 1)[1].rstrip(". \n"))
     assert "Fine del vocale" in texts[-1]
+    # senza listen_voice: rileggendo la chat la trascrizione va avanti fino alla fine
+    tr2 = make(tmp_path / "b", wav_fetch(tmp_path, 25), body=slow) if (tmp_path / "b").mkdir() is None else None
+    src2 = ToolSource(tr2)
+    mcp2 = build_mcp(Config(data_dir=tmp_path / "b", mcp_token="x" * 30), src2, NoSend())
+    outs = [call_tool(mcp2, "list_messages", chat="Mario") for _ in range(4)]
+    assert "continua" in outs[0] and "Trascrizione: pezzo di" in outs[-1]
     assert "sconosciuto" in call_tool(mcp, "listen_voice", vocale_id="vnulla")
 
 

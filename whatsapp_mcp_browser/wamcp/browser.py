@@ -700,7 +700,11 @@ class BrowserWhatsApp:
                         log.info("Riga del vocale senza pulsante play riconoscibile: %s", res["skeleton"])
                     raise RuntimeError(res["error"])
                 await self._dismiss_dialogs(page)
-                await page.locator("[data-wamcp-play='1']").first.click(timeout=5000)
+                target = page.locator("[data-wamcp-play='1']").first
+                try:
+                    await target.click(timeout=3000)
+                except Exception:  # noqa: BLE001  (qualcosa copre il pulsante: clic forzato)
+                    await target.click(timeout=3000, force=True)
                 if res.get("kind") != "download":
                     break
                 log.debug("Vocale non ancora scaricato: premuto download, poi play")

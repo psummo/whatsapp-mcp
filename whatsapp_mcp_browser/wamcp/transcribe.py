@@ -128,7 +128,11 @@ class Transcriber:
                 handles.append(h)
             log.debug("Vocali richiesti: %d", len(handles))
             deadline = time.monotonic() + max(0.0, wait)
-            ready = lambda: all(self._voices[h].parts or self._voices[h].done for h in handles)  # noqa: E731
+            # Rileggere un vocale già iniziato porta avanti la trascrizione (utile se l'assistente
+            # non usa listen_voice): aspetta un pezzo in più rispetto a quelli già pronti.
+            start = {h: len(self._voices[h].parts) for h in handles}
+            ready = lambda: all(self._voices[h].done or len(self._voices[h].parts) > start[h]  # noqa: E731
+                                for h in handles)
             while handles and not ready():
                 left = deadline - time.monotonic()
                 if left <= 0:

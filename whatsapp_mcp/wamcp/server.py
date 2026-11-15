@@ -46,7 +46,8 @@ Regole:
   dillo all'utente se il senso non è chiaro. Arriva a pezzi di circa 10 secondi:
   se un vocale è "parziale" o "in corso", riferisci subito quello che c'è e poi
   chiama listen_voice con il suo id e pezzi_letti per il seguito, ripetendo
-  finché non è finito, così l'utente lo ascolta man mano.
+  finché non è finito, così l'utente lo ascolta man mano. Se listen_voice non è
+  disponibile, rileggi la stessa chat: ogni lettura aggiunge i pezzi nuovi.
 """
 
 

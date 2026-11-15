@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- Vocali: rileggendo la chat la trascrizione va avanti di un pezzo (ripiego per gli assistenti
+  che non vedono ancora lo strumento listen_voice).
+- Play: se qualcosa copre il pulsante, clic forzato invece di fallire dopo 5 secondi.
+
 ## 0.4.1
 
 - Vocali: se nella riga c'e' il pulsante di download (vocale non ancora scaricato), lo preme
