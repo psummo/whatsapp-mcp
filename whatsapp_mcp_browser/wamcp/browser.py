@@ -162,25 +162,43 @@ AUDIO_JS = "async ([jid, key]) => { try {" + _HELPERS_JS + r"""
   let m = chat.msgs.get ? chat.msgs.get(key) : null;
   if (!m) m = chat.msgs.getModelsArray().find(x => x && x.id && (x.id._serialized === key || x.id.id === key));
   if (!m) return { error: 'messaggio non trovato' };
-  if (!m.directPath || !m.mediaKey) {
-    try { await m.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1 }); } catch (e) {}
+  const toB64 = async (ab) => {
+    const bytes = new Uint8Array(ab);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  // 1) Come whatsapp-web.js oggi: la normale funzione "scarica questo media" del messaggio
+  //    (quella usata quando lo tocchi), poi il file gia' decifrato dalla cache di WhatsApp Web.
+  let first = '';
+  try {
+    await m.downloadMedia({ downloadEvenIfExpensive: true, rmrReason: 1, isUserInitiated: true });
+    const stage = String((m.mediaData && m.mediaData.mediaStage) || '');
+    if (stage.includes('ERROR') || stage === 'FETCHING') throw new Error('download: ' + stage);
+    let blob = null;
+    try {
+      const C = window.require('WAWebMediaInMemoryBlobCache');
+      blob = C.InMemoryMediaBlobCache.get(m.mediaObject && m.mediaObject.filehash);
+    } catch (e) {}
+    if (!blob && m.mediaObject && m.mediaObject.mediaBlob) blob = m.mediaObject.mediaBlob.forceToBlob();
+    if (blob) return { b64: await toB64(await blob.arrayBuffer()), mime: m.mimetype || blob.type || '', via: 'cache' };
+    first = 'nessun file nella cache';
+  } catch (e) { first = String(e && e.message || e).slice(0, 120); }
+  // 2) Ultimo ripiego: decifratura diretta (richiede downloadQpl nelle versioni recenti).
+  try {
+    const DM = window.require('WAWebDownloadManager');
+    const dm = DM.downloadManager || DM;
+    const qpl = { addAnnotations() { return this; }, addPoint() { return this; },
+                  addAnnotation() { return this; }, markerPoint() { return this; } };
+    const buf = await dm.downloadAndMaybeDecrypt({
+      directPath: m.directPath, encFilehash: m.encFilehash, filehash: m.filehash,
+      mediaKey: m.mediaKey, mediaKeyTimestamp: m.mediaKeyTimestamp, type: m.type,
+      mimetype: m.mimetype, signal: (new AbortController()).signal, downloadQpl: qpl
+    });
+    return { b64: await toB64(buf), mime: m.mimetype || '', via: 'decrypt' };
+  } catch (e) {
+    return { error: first + ' / ' + String(e && e.message || e).slice(0, 120) };
   }
-  const DM = window.require('WAWebDownloadManager');
-  const dm = DM.downloadManager || DM;
-  // WhatsApp Web registra metriche interne durante il download (downloadQpl): senza
-  // questo oggetto finto fallisce con "reading 'addAnnotations'" (stessa correzione
-  // di whatsapp-web.js).
-  const qpl = { addAnnotations() { return this; }, addPoint() { return this; },
-                addAnnotation() { return this; }, markerPoint() { return this; } };
-  const buf = await dm.downloadAndMaybeDecrypt({
-    directPath: m.directPath, encFilehash: m.encFilehash, filehash: m.filehash,
-    mediaKey: m.mediaKey, mediaKeyTimestamp: m.mediaKeyTimestamp, type: m.type,
-    signal: (new AbortController()).signal, downloadQpl: qpl
-  });
-  const bytes = new Uint8Array(buf);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return { b64: btoa(bin), mime: m.mimetype || '' };
 } catch (e) { return { error: String(e && e.message || e).slice(0, 200) }; } }
 """
 
@@ -220,14 +238,27 @@ PLAY_VOICE_JS = r"""async ([key]) => {
   if (!row) return { error: 'vocale non trovato nella chat' };
   row.scrollIntoView({ block: 'center' });
   const btns = [...row.querySelectorAll('button, [role="button"]')];
-  let btn = btns.find(b => /riproduci|play|ascolta/i.test(b.getAttribute('aria-label') || ''))
-         || btns.find(b => b.querySelector('[data-icon*="play"]'));
-  if (!btn) { const ic = row.querySelector('[data-icon*="play"]'); btn = ic && (ic.closest('button,[role="button"]') || ic); }
-  if (!btn) return { error: 'pulsante play non trovato' };
+  const label = b => (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '');
+  const icon = (re) => { const ic = [...row.querySelectorAll('[data-icon]')].find(e => re.test(e.getAttribute('data-icon')));
+                         return ic && (ic.closest('button,[role="button"]') || ic); };
   document.querySelectorAll('[data-wamcp-play]').forEach(e => e.removeAttribute('data-wamcp-play'));
+  let btn = btns.find(b => /riproduci|play|ascolta/i.test(label(b))) || icon(/play/i);
+  let kind = 'play';
+  if (!btn) {  // vocale non ancora scaricato: c'e' il pulsante di download al posto del play
+    btn = btns.find(b => /scarica|download/i.test(label(b))) || icon(/download/i);
+    kind = 'download';
+  }
+  if (!btn) {
+    // per la diagnosi: struttura della riga (solo tag, ruoli, etichette e icone; niente testo)
+    const skel = (el, d) => d > 7 ? '' : '<' + el.tagName.toLowerCase()
+      + ['role', 'aria-label', 'data-icon', 'data-testid'].map(a => el.getAttribute(a)
+          ? ' ' + a + '="' + el.getAttribute(a).slice(0, 40) + '"' : '').join('') + '>'
+      + [...el.children].map(c => skel(c, d + 1)).join('');
+    return { error: 'pulsante play non trovato', skeleton: skel(row, 0).slice(0, 2500) };
+  }
   btn.setAttribute('data-wamcp-play', '1');
   window.__wamcpPlayed = [];
-  return { ok: true };
+  return { ok: true, kind };
 }"""
 
 # Dopo il clic su play: prende l'audio (gia' scaricato e decifrato da WhatsApp Web)
@@ -654,6 +685,7 @@ class BrowserWhatsApp:
             res = self._run_js(AUDIO_JS, [jid, key], timeout=120) or {}
             if res.get("error") or not res.get("b64"):
                 raise RuntimeError(f"play: {e}; download: {res.get('error') or 'audio vuoto'}") from None
+            log.debug("Vocale preso con il download di WhatsApp Web (%s)", res.get("via"))
         return base64.b64decode(res["b64"]), res.get("mime", "")
 
     async def _play_voice(self, jid: str, name: str, key: str) -> dict:
@@ -661,11 +693,18 @@ class BrowserWhatsApp:
         async with self._send_lock:
             page = self._page
             await self._open_chat_ui(page, jid, name)
-            res = await page.evaluate(PLAY_VOICE_JS, [key]) or {}
-            if res.get("error"):
-                raise RuntimeError(res["error"])
-            await self._dismiss_dialogs(page)
-            await page.locator("[data-wamcp-play='1']").first.click(timeout=5000)
+            for _ in range(2):
+                res = await page.evaluate(PLAY_VOICE_JS, [key]) or {}
+                if res.get("error"):
+                    if res.get("skeleton"):
+                        log.info("Riga del vocale senza pulsante play riconoscibile: %s", res["skeleton"])
+                    raise RuntimeError(res["error"])
+                await self._dismiss_dialogs(page)
+                await page.locator("[data-wamcp-play='1']").first.click(timeout=5000)
+                if res.get("kind") != "download":
+                    break
+                log.debug("Vocale non ancora scaricato: premuto download, poi play")
+                await page.wait_for_timeout(3000)
             res = await page.evaluate(CAPTURE_AUDIO_JS) or {}
             if res.get("error") or not res.get("b64"):
                 raise RuntimeError(res.get("error") or "audio vuoto")

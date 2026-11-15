@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.1
+
+- Vocali: se nella riga c'e' il pulsante di download (vocale non ancora scaricato), lo preme
+  e poi preme play; il play si riconosce anche dall'icona.
+- Se il pulsante non si trova, il log mostra la struttura della riga (solo tag, ruoli,
+  etichette e icone, nessun testo) per adattare la ricerca.
+- Ripiego di download come fa oggi whatsapp-web.js: la normale funzione "scarica" del
+  messaggio e il file gia' decifrato dalla cache di WhatsApp Web (corregge "Unexpected
+  mimetype application/octet-stream for media type ptt"); la decifratura diretta resta
+  come ultima prova.
+
 ## 0.4.0
 
 - Vocali "ascoltati" come una persona: l'add-on apre la chat, preme play e prende l'audio
