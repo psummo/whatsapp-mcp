@@ -32,6 +32,9 @@ configuration:
   voice_max_seconds:
     name: Durata massima dei vocali (secondi)
     description: I vocali più lunghi non vengono trascritti.
+  voice_vocabulary:
+    name: Parole attese nei vocali
+    description: Nomi e termini che compaiono spesso nei tuoi vocali (separati da virgole), per aiutare whisper a riconoscerli. Il nome del mittente viene aggiunto da solo.
   max_sends_per_hour:
     name: Invii massimi all'ora
   retention_days:

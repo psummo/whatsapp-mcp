@@ -170,7 +170,7 @@ def test_fill_voices(tmp_path):
     plain = {**row("t"), "text": "ciao", "voice": None}
     out = fill_voices(FakeSource(tr), [plain, row("v1"), row("lungo", secs=300)], wait=10)
     assert out[0]["text"] == "ciao"
-    assert out[1]["text"] == "[messaggio vocale 0:07] Trascrizione: ciao a tutti"
+    assert out[1]["text"] == "[messaggio vocale 0:07] Trascrizione automatica: ciao a tutti"
     assert "troppo lungo" in out[2]["text"]
     again = fill_voices(FakeSource(tr), [row("v1")], wait=0)  # ricerca: solo quanto è pronto
     assert again[0]["voice"] is None and "ciao a tutti" in again[0]["text"]
@@ -215,7 +215,7 @@ def test_listen_voice_tool_reads_pieces_in_order(tmp_path):
     tr = make(tmp_path, wav_fetch(tmp_path, 25), body=slow)
     mcp = build_mcp(Config(data_dir=tmp_path, mcp_token="x" * 30), ToolSource(tr), NoSend())
     out = call_tool(mcp, "list_messages", chat="Mario")
-    assert "Trascrizione (fino a 0:10, continua): pezzo di 10 secondi" in out
+    assert "Trascrizione automatica (fino a 0:10, continua): pezzo di 10 secondi" in out
     handle = voice_handle("lungo25")
     assert f'"id": "{handle}"' in out and '"pezzi_letti": 1' in out
     texts, read = [], 1
@@ -232,7 +232,7 @@ def test_listen_voice_tool_reads_pieces_in_order(tmp_path):
     src2 = ToolSource(tr2)
     mcp2 = build_mcp(Config(data_dir=tmp_path / "b", mcp_token="x" * 30), src2, NoSend())
     outs = [call_tool(mcp2, "list_messages", chat="Mario") for _ in range(4)]
-    assert "continua" in outs[0] and "Trascrizione: pezzo di" in outs[-1]
+    assert "continua" in outs[0] and "Trascrizione automatica: pezzo di" in outs[-1]
     assert "sconosciuto" in call_tool(mcp, "listen_voice", vocale_id="vnulla")
 
 
@@ -266,3 +266,27 @@ def test_real_whisper_cli(tmp_path):
     while not v.done:
         v = tr.wait_more(voice_handle("vero"), len(v.parts), 300)
     assert not v.error, v.error
+
+
+def test_whisper_prompt_has_vocabulary_names_and_previous_piece(tmp_path):
+    """whisper riceve come contesto le parole attese, i nomi e la fine del pezzo precedente."""
+    log_file = tmp_path / "prompts.txt"
+    body = ('p=""; while [ $# -gt 0 ]; do [ "$1" = "--prompt" ] && p="$2"; shift; done; '
+            f'echo "$p" >> {log_file}; echo "frase"')
+    tr = make(tmp_path, wav_fetch(tmp_path, 25), body=body, vocabulary="Grok, MCP")
+    h = voice_handle("p1")
+    v = tr.request([("c", "p1", 25, "Momina")], wait=10)[h]
+    while not v.done:
+        v = tr.wait_more(h, len(v.parts), 10)
+    prompts = log_file.read_text().splitlines()
+    assert len(prompts) == len(v.parts) >= 2
+    assert prompts[0] == "Grok, MCP. Momina"
+    assert prompts[1] == "Grok, MCP. Momina. frase"
+
+
+def test_transcript_tells_assistant_to_fix_errors(tmp_path):
+    tr = make(tmp_path, wav_fetch(tmp_path, 7), body='echo "un messo giuvocale con groc"')
+    out = fill_voices(FakeSource(tr), [row("n1")], wait=10)[0]
+    assert "correggendo le parole capite male" in out["voice_meta"]["nota"]
+    mcp = build_mcp(Config(data_dir=tmp_path, mcp_token="x" * 30), FakeSource(tr), NoSend())
+    assert "ricostruisci il messaggio" in (mcp.instructions or "")

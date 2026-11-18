@@ -90,6 +90,7 @@ chiede), `listen_voice` (seguito dei vocali trascritti), `prepare_message` +
 | `whisper_threads` | `4` | Core della CPU usati durante una trascrizione |
 | `voice_language` | `it` | Lingua dei vocali (codice di whisper, es. `en`), oppure `auto` |
 | `voice_max_seconds` | `120` | I vocali più lunghi non vengono trascritti |
+| `voice_vocabulary` | `Grok, Claude, MCP, ...` | Parole e nomi che whisper deve aspettarsi (il mittente viene aggiunto da solo) |
 | `log_level` | `INFO` | Dettaglio del log |
 
 L'id dei gruppi (finisce con `@g.us`) compare nel log all'avvio, con il
@@ -108,6 +109,12 @@ nessun servizio esterno, nessun abbonamento.
 - La trascrizione procede a pezzi di circa 10 secondi, tagliati nelle pause: il
   primo pezzo arriva subito all'assistente, che lo riferisce e chiede il seguito
   (strumento `listen_voice`) mentre l'add-on trascrive i pezzi successivi.
+- La trascrizione automatica sbaglia qualche parola: l'assistente riceve
+  l'indicazione di riferire il messaggio che il mittente voleva dire,
+  correggendo le parole capite male in base al contesto (senza inventare); se
+  gli chiedi il testo esatto, te lo dà così com'è. Per sbagliare meno già in
+  partenza, whisper riceve come contesto `voice_vocabulary`, il nome del
+  mittente e la fine del pezzo precedente.
 - La trascrizione resta solo in memoria (si perde al riavvio dell'add-on);
   l'audio passa da file temporanei cancellati subito.
 - Al primo uso il modello scelto viene scaricato da Hugging Face in

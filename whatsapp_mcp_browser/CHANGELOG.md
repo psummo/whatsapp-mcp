@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.4
+
+- Vocali: l'assistente riceve l'istruzione di riferire il messaggio che il mittente voleva
+  dire, correggendo le parole capite male dalla trascrizione automatica (senza inventare;
+  testo esatto solo se richiesto).
+- whisper riceve un contesto (`--prompt`): nuova opzione `voice_vocabulary` con le parole
+  attese, piu' il nome del mittente e la fine del pezzo precedente, per riconoscere meglio
+  nomi e termini e mantenere il filo tra i pezzi.
+
 ## 0.4.3
 
 - Nuova pagina "Schermo di WhatsApp Web" nell'interfaccia web dell'add-on: screenshot di

@@ -71,6 +71,7 @@ class Voice:
     error: str = ""
     failed_at: float = 0.0
     queued: bool = False
+    hint: str = ""  # nomi utili a whisper (mittente, chat)
 
     def text(self, start: int = 0) -> str:
         return " ".join(t for _, _, t in self.parts[start:] if t).strip()
@@ -82,12 +83,14 @@ class Voice:
 class Transcriber:
     def __init__(self, data_dir: Path, model: str, language: str = "it", threads: int = 4,
                  max_seconds: int = 120, fetch_audio: FetchAudio | None = None,
-                 whisper_bin: str = "whisper-cli", chunk_seconds: float = CHUNK_SECONDS):
+                 whisper_bin: str = "whisper-cli", chunk_seconds: float = CHUNK_SECONDS,
+                 vocabulary: str = ""):
         self.model = model if model in MODELS else "base"
         self.language = language or "auto"
         self.threads = threads
         self.max_seconds = max_seconds
         self.chunk_seconds = chunk_seconds
+        self.vocabulary = vocabulary.strip()
         self.fetch_audio = fetch_audio
         self.whisper_bin = shutil.which(whisper_bin) or whisper_bin
         self.model_dir = Path(data_dir) / "whisper"
@@ -103,13 +106,13 @@ class Transcriber:
         with self._cond:
             return self._voices.get(handle)
 
-    def request(self, items: list[tuple[str, str, int]], wait: float) -> dict[str, Voice]:
-        """items: (chat_jid, msg_key, secondi). Mette in coda quelli da trascrivere e aspetta
+    def request(self, items: list[tuple], wait: float) -> dict[str, Voice]:
+        """items: (chat_jid, msg_key, secondi[, nomi]). Mette in coda quelli da trascrivere e aspetta
         al massimo `wait` secondi che ognuno abbia almeno il primo pezzo (o sia finito).
         Restituisce {handle: Voice} (i troppo lunghi sono esclusi)."""
         handles = []
         with self._cond:
-            for chat, key, secs in items:
+            for chat, key, secs, *rest in items:
                 if secs and secs > self.max_seconds:
                     log.info("Vocale di %s non trascritto: supera voice_max_seconds (%d s)",
                              fmt_secs(secs), self.max_seconds)
@@ -117,7 +120,7 @@ class Transcriber:
                 h = voice_handle(key)
                 v = self._voices.get(h)
                 if v is None:
-                    v = self._voices[h] = Voice(chat, key, secs)
+                    v = self._voices[h] = Voice(chat, key, secs, hint=(rest[0] if rest else "") or "")
                     while len(self._voices) > CACHE_SIZE:
                         self._voices.popitem(last=False)
                 if v.error and not v.queued and time.time() - v.failed_at >= RETRY_AFTER:
@@ -191,7 +194,7 @@ class Transcriber:
             wav = self._to_wav(src, mime, Path(tmp) / "audio.wav")
             chunks = split_wav(wav, Path(tmp), self.chunk_seconds)
             for i, (start, end, path) in enumerate(chunks):
-                text = self.run_whisper(model, path)
+                text = self.run_whisper(model, path, self.prompt_for(v))
                 with self._cond:
                     v.parts.append((start, end, text))
                     if i == len(chunks) - 1:
@@ -216,9 +219,20 @@ class Transcriber:
         subprocess.run(cmd, check=True, capture_output=True, timeout=120)
         return dst
 
-    def run_whisper(self, model: Path, wav: Path) -> str:
+    def prompt_for(self, v: Voice) -> str:
+        """Contesto per whisper: parole attese (vocabolario, nomi) e la fine del pezzo precedente,
+        così riconosce meglio nomi e termini e mantiene il filo tra i pezzi."""
+        bits = [b for b in (self.vocabulary, v.hint) if b]
+        prev = v.text()[-200:]
+        if prev:
+            bits.append(prev)
+        return ". ".join(bits)[-600:]
+
+    def run_whisper(self, model: Path, wav: Path, prompt: str = "") -> str:
         cmd = [self.whisper_bin, "-m", str(model), "-f", str(wav), "-l", self.language,
                "-t", str(self.threads), "-nt", "-np"]
+        if prompt:
+            cmd += ["--prompt", prompt]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
         if res.returncode != 0:
             raise RuntimeError(f"whisper-cli: {(res.stderr or '').strip()[-300:]}")

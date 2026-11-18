@@ -1,5 +1,5 @@
 name: WhatsApp MCP (browser)
-version: "0.4.3"
+version: "0.4.4"
 slug: whatsapp_mcp_browser
 description: Come WhatsApp MCP ma usa WhatsApp Web in Chromium (Playwright). Più pesante, ~400-700 MB di RAM
 url: https://github.com/psummo/whatsapp-mcp
@@ -32,6 +32,7 @@ options:
   whisper_threads: 4
   voice_language: it
   voice_max_seconds: 120
+  voice_vocabulary: Grok, Claude, MCP, WhatsApp, Home Assistant, Tesla
   max_sends_per_hour: 5
   log_level: INFO
 schema:
@@ -47,5 +48,6 @@ schema:
   whisper_threads: int(1,32)
   voice_language: str
   voice_max_seconds: int(10,3600)
+  voice_vocabulary: str?
   max_sends_per_hour: int(0,60)
   log_level: list(DEBUG|INFO|WARNING|ERROR)

@@ -43,12 +43,19 @@ Regole:
 - Per inviare usa prepare_message, leggi all'utente destinatario e testo,
   e chiama confirm_send solo dopo un suo "sì" esplicito.
 - Non inviare mai messaggi che l'utente non ha chiesto lui stesso.
-- I messaggi vocali hanno una trascrizione automatica, che può contenere errori:
-  dillo all'utente se il senso non è chiaro. Arriva a pezzi di circa 10 secondi:
-  se un vocale è "parziale" o "in corso", riferisci subito quello che c'è e poi
-  chiama listen_voice con il suo id e pezzi_letti per il seguito, ripetendo
-  finché non è finito, così l'utente lo ascolta man mano. Se listen_voice non è
-  disponibile, rileggi la stessa chat: ogni lettura aggiunge i pezzi nuovi.
+- I messaggi vocali hanno una trascrizione automatica fatta sul server, che
+  sbaglia spesso parole, nomi e punteggiatura (es. "giuvocale" per "vocale",
+  "groc" per "Grok"). Quando la riferisci all'utente non leggerla parola per
+  parola: ricostruisci il messaggio più probabile che il mittente voleva dire,
+  correggendo le parole capite male in base al contesto (chat, mittente, messaggi
+  vicini) e togliendo ripetizioni ed esitazioni. Non aggiungere informazioni che
+  non ci sono; se un punto resta incerto, dillo ("non si capisce bene se...").
+  Se l'utente chiede il testo esatto, dagli la trascrizione così com'è.
+- La trascrizione arriva a pezzi di circa 10 secondi: se un vocale è "parziale"
+  o "in corso", riferisci subito quello che c'è e poi chiama listen_voice con il
+  suo id e pezzi_letti per il seguito, ripetendo finché non è finito, così
+  l'utente lo ascolta man mano. Se listen_voice non è disponibile, rileggi la
+  stessa chat: ogni lettura aggiunge i pezzi nuovi.
 """
 
 
@@ -115,6 +122,8 @@ def _message_dict(row, with_chat: bool = False) -> dict:
 
 VOICE_WAIT_SECONDS = 50  # attesa massima (per chiamata) del primo pezzo di ogni vocale
 VOICE_NEXT_WAIT = 40  # attesa massima del pezzo successivo in listen_voice
+TRANSCRIPT_NOTE = ("trascrizione automatica con errori probabili: riferisci il messaggio che il mittente "
+                   "voleva dire, correggendo le parole capite male, senza inventare")
 
 
 def _voice_note(v, handle: str) -> tuple[str, dict]:
@@ -128,9 +137,9 @@ def _voice_note(v, handle: str) -> tuple[str, dict]:
                 {"id": handle, "stato": "in corso: chiama listen_voice con questo id"})
     text = v.text() or "(nessuna parola riconosciuta)"
     if v.done:
-        return f" Trascrizione: {text}", {}
-    return (f" Trascrizione (fino a {fmt_secs(v.heard())}, continua): {text}",
-            {"id": handle, "pezzi_letti": len(v.parts),
+        return f" Trascrizione automatica: {text}", {"nota": TRANSCRIPT_NOTE}
+    return (f" Trascrizione automatica (fino a {fmt_secs(v.heard())}, continua): {text}",
+            {"id": handle, "pezzi_letti": len(v.parts), "nota": TRANSCRIPT_NOTE,
              "stato": "parziale: per il seguito chiama listen_voice con id e pezzi_letti"})
 
 
@@ -147,7 +156,9 @@ def fill_voices(source, rows: list[dict], wait: float = VOICE_WAIT_SECONDS) -> l
         note = " (trascrizione dei vocali spenta nelle opzioni dell'add-on)"
         return [{**r, "text": r["text"] + note, "voice": None} if r.get("voice") else r for r in rows]
     if wait > 0:
-        got = tr.request([(r["chat_jid"], r["voice"]["key"], r["voice"]["secs"]) for r in voices], wait)
+        got = tr.request([(r["chat_jid"], r["voice"]["key"], r["voice"]["secs"],
+                           ", ".join(dict.fromkeys(n for n in (r.get("sender_name"), r.get("chat_name")) if n)))
+                          for r in voices], wait)
     else:
         got = {h: v for r in voices if (v := tr.get(h := voice_handle(r["voice"]["key"]))) and v.parts}
     out = []
@@ -467,6 +478,9 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
     def listen_voice(vocale_id: str, pezzi_letti: int = 0) -> str:
         """Seguito della trascrizione di un messaggio vocale lungo, a pezzi di circa 10 secondi.
 
+        La trascrizione è automatica e contiene errori: riferisci il senso corretto del
+        messaggio, correggendo le parole capite male in base al contesto, senza inventare.
+
         vocale_id: l'id indicato accanto al vocale ("vocale": {"id": ...}).
         pezzi_letti: quanti pezzi hai già riferito all'utente (0 = dall'inizio).
         Aspetta il pezzo successivo se non è ancora pronto.
@@ -487,7 +501,8 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         text = " ".join(t for _, _, t in new if t) or "(nessuna parola riconosciuta)"
         tail = ("Fine del vocale." if v.done and len(v.parts) == max(0, pezzi_letti) + len(new) else
                 f"Continua: listen_voice con vocale_id={vocale_id} e pezzi_letti={len(v.parts)}.")
-        return f"Vocale {seg}:\n" + wrap_untrusted([{"testo": sanitize(text)}]) + "\n" + tail
+        return (f"Vocale {seg} (trascrizione automatica, da correggere a senso):\n"
+                + wrap_untrusted([{"testo": sanitize(text)}]) + "\n" + tail)
 
     @mcp.tool()
     def whatsapp_status() -> str:

@@ -451,7 +451,8 @@ class BrowserWhatsApp:
         self.transcriber_available = True  # il motore browser sa scaricare i vocali
         if cfg.voice_transcription:
             self.transcriber = Transcriber(cfg.data_dir, cfg.whisper_model, cfg.voice_language,
-                                           cfg.whisper_threads, cfg.voice_max_seconds, self.fetch_audio)
+                                           cfg.whisper_threads, cfg.voice_max_seconds, self.fetch_audio,
+                                           vocabulary=cfg.voice_vocabulary)
 
     # ---------------------------------------------------------------- avvio
 
