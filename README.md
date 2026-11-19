@@ -9,7 +9,7 @@ con **Python**, e ha due motori a scelta:
 | | `neonize` (consigliato) | `browser` |
 |---|---|---|
 | Come parla con WhatsApp | libreria whatsmeow (Go) tramite neonize | WhatsApp Web in Chromium, guidato da Playwright |
-| RAM | ~100-150 MB | ~500-700 MB con `light_browser` (default; ~900 MB senza), più alta per qualche minuto mentre WhatsApp Web si sincronizza all'avvio |
+| RAM | ~100-150 MB | ~0,5-1 GB: ~500-700 MB dopo l'avvio, poi sale nelle ore fino a ~1 GB e ogni tanto riscende (misurato su Raspberry Pi 4 con `light_browser`) |
 | Invio ai gruppi | sì | sì (apre la chat del gruppo) |
 | Messaggi salvati | archivio SQLite con retention | **nessuno**: legge dal vivo da WhatsApp Web |
 | Non letti | no (mostra i ricevuti nelle ultime 12 ore) | sì, senza segnarli come letti |
@@ -98,7 +98,7 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 | `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Numeri o gruppi (`…@g.us`); vuoto = nessun invio |
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
 | `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; i gruppi no) |
-| `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse, per usare meno RAM |
+| `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse |
 | `VOICE_TRANSCRIPTION` / `voice_transcription` | `false` | Solo browser: trascrive i vocali in locale con whisper.cpp |
 | `WHISPER_MODEL` / `whisper_model` | `base` | Modello di trascrizione, da `tiny` a `large-v3` (anche compressi q5/q8) |
 | `WHISPER_THREADS` / `whisper_threads` | `4` | Core usati durante una trascrizione |
