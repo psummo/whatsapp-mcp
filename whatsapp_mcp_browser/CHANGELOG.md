@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.5
+
+- Rapporto sulla memoria: quanto occupa ogni parte dell'add-on (server Python, processo
+  principale, pagine, GPU e servizi di Chromium, driver di Playwright, whisper; RAM e swap)
+  e, per WhatsApp Web, memoria JavaScript, chat e messaggi caricati ed elementi della pagina.
+  Nel log 10 minuti dopo l'avvio e poi ogni 30 minuti; nella pagina "Memoria usata
+  dall'add-on" dell'interfaccia web (solo ingress).
+
 ## 0.4.4
 
 - Vocali: l'assistente riceve l'istruzione di riferire il messaggio che il mittente voleva

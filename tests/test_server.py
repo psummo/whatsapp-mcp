@@ -295,3 +295,39 @@ def test_screen_only_from_ingress(tmp_path):
         raise RuntimeError("Chromium non ancora avviato")
     mw.screen = broken
     assert asyncio.run(call("/screen.jpg", INGRESS_GATEWAY))[0] == 503
+
+
+def test_classify_processes():
+    from wamcp.memstats import classify
+
+    assert classify(["/usr/local/bin/python3", "/usr/local/bin/whatsapp-mcp"]) == "server Python"
+    assert classify(["/ms-playwright/chromium-1/chrome-linux/chrome", "--type=renderer"]) == "Chromium: pagine (renderer)"
+    assert classify(["/x/chrome", "--headless"]) == "Chromium: processo principale"
+    assert classify(["/x/chrome", "--type=utility", "--utility-sub-type=network.mojom.NetworkService"]) \
+        == "Chromium: servizio NetworkService"
+    assert classify(["/usr/local/bin/whisper-cli", "-m", "x"]) == "whisper (trascrizione)"
+    assert classify(["/ms-playwright/driver/node", "cli.js", "run-driver"]) == "driver Playwright (node)"
+
+
+def test_stats_page_only_from_ingress(tmp_path):
+    import asyncio
+
+    from wamcp.server import INGRESS_GATEWAY, TokenAuth
+
+    sent = []
+
+    async def app(scope, receive, send):  # pragma: no cover
+        raise AssertionError
+
+    async def send(msg):
+        sent.append(msg)
+
+    mw = TokenAuth(app, "t" * 30, qr_path=tmp_path / "qr.png", stats=lambda: "Memoria dell'add-on: 1 MB")
+
+    async def call(path, ip, qs=b""):
+        sent.clear()
+        await mw({"type": "http", "path": path, "query_string": qs, "headers": [], "client": (ip, 1)}, None, send)
+        return sent[0]["status"], sent[1]["body"]
+
+    assert asyncio.run(call("/stats", INGRESS_GATEWAY)) == (200, "Memoria dell'add-on: 1 MB".encode())
+    assert asyncio.run(call("/stats", "192.168.1.5", b"token=" + b"t" * 30))[0] == 404

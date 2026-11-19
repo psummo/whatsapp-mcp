@@ -25,6 +25,7 @@ import time
 from urllib.parse import quote
 
 from .config import Config, normalize_recipient, only_digits
+from .memstats import PAGE_COUNTS_JS, format_report, process_memory
 from .transcribe import Transcriber, fmt_secs
 
 log = logging.getLogger("wamcp.browser")
@@ -60,6 +61,8 @@ LIGHT_ARGS = [
     "--disable-features=Translate,MediaRouter,OptimizationHints,BackForwardCache,"
     "InterestFeedContentSuggestions,CalculateNativeWinOcclusion",
 ]
+MEM_LOG_FIRST = 600  # primo rapporto sulla memoria 10 minuti dopo l'avvio
+MEM_LOG_EVERY = 1800  # poi ogni 30 minuti
 POLL_SECONDS = 4
 
 # Vero quando WhatsApp Web ha effettuato l'accesso (non solo caricato la pagina).
@@ -497,7 +500,11 @@ class BrowserWhatsApp:
         code_shown = False
         attempts = 0
         opened = time.time()
+        next_mem = time.time() + MEM_LOG_FIRST
         while True:
+            if time.time() >= next_mem:  # rapporto periodico sulla memoria
+                next_mem = time.time() + MEM_LOG_EVERY
+                asyncio.create_task(self._log_memory(page))
             try:
                 ready = bool(await page.evaluate(READY_JS))
             except Exception:  # noqa: BLE001  (pagina in navigazione)
@@ -517,6 +524,41 @@ class BrowserWhatsApp:
                 if not last_qr and not code_shown and time.time() - opened > 30:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _page_memory(self, page) -> dict:
+        """Memoria JavaScript della pagina (via CDP) e quanti oggetti tiene WhatsApp Web."""
+        out: dict = {}
+        try:
+            cdp = await page.context.new_cdp_session(page)
+            await cdp.send("Performance.enable")
+            metrics = {m["name"]: m["value"] for m in (await cdp.send("Performance.getMetrics"))["metrics"]}
+            await cdp.detach()
+            out["js_heap_mb"] = round(metrics.get("JSHeapUsedSize", 0) / 2**20)
+            out["js_heap_total_mb"] = round(metrics.get("JSHeapTotalSize", 0) / 2**20)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Metriche CDP non disponibili: %s", e)
+        try:
+            out.update(await page.evaluate(PAGE_COUNTS_JS) or {})
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+    async def _memory_text(self, page) -> str:
+        procs = await asyncio.to_thread(process_memory)
+        return format_report(procs, await self._page_memory(page) if page else {})
+
+    async def _log_memory(self, page) -> None:
+        try:
+            log.info("%s", await self._memory_text(page))
+        except Exception as e:  # noqa: BLE001
+            log.debug("Rapporto memoria non riuscito: %s", e)
+
+    def memory_report(self) -> str:
+        """Rapporto sulla memoria, per la pagina dell'interfaccia web."""
+        if self._loop is None:
+            return format_report(process_memory(), {})
+        coro = self._memory_text(getattr(self, "_page", None))
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=30)
 
     async def _log_overview(self, page) -> None:
         """Scrive nel log i gruppi (nome e id) e i contatti consentiti in automatico."""

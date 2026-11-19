@@ -45,6 +45,12 @@ segnala e salva una schermata in `/data/debug.png`.
 raggiungibile solo dall'interfaccia di Home Assistant (con il tuo login),
 mai dall'indirizzo pubblico con il token.
 
+**Memoria:** dalla stessa interfaccia web, il link **Memoria usata
+dall'add-on** mostra quanto occupa ogni parte (server Python, processi di
+Chromium, driver di Playwright, whisper) e quanta memoria JavaScript e quanti
+messaggi tiene WhatsApp Web. Lo stesso rapporto finisce nel log 10 minuti
+dopo l'avvio e poi ogni 30 minuti.
+
 ## Esporlo con Cloudflare Tunnel
 
 1. Installa l'add-on **Cloudflared**

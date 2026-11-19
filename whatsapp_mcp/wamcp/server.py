@@ -523,11 +523,12 @@ INGRESS_GATEWAY = "172.30.32.2"  # gateway ingress del Supervisor
 class TokenAuth:
     """Middleware ASGI: token come 'Authorization: Bearer …' o parametro '?token='."""
 
-    def __init__(self, app, token: str, qr_path=None, screen=None):
+    def __init__(self, app, token: str, qr_path=None, screen=None, stats=None):
         self.app = app
         self.token = token.encode()
         self.qr_path = qr_path
         self.screen = screen  # funzione -> JPEG di Chromium (solo motore browser)
+        self.stats = stats  # funzione -> rapporto sulla memoria (testo)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":  # lifespan
@@ -542,6 +543,16 @@ class TokenAuth:
             if (scope.get("client") or ("",))[0] == INGRESS_GATEWAY:
                 await self._serve_qr(send, "/qr.png" if path == "/qr.png" else "/qr", b"")
                 return
+        if self.stats is not None and path == "/stats":
+            if (scope.get("client") or ("",))[0] != INGRESS_GATEWAY:
+                await self._reply(send, 404, b"not found")
+                return
+            try:
+                text = await asyncio.to_thread(self.stats)
+            except Exception as e:  # noqa: BLE001
+                text = f"rapporto non disponibile: {e}"
+            await self._reply(send, 200, text.encode(), b"text/plain; charset=utf-8")
+            return
         if self.screen is not None and path in ("/screen", "/screen.jpg"):
             # Schermo di Chromium: solo dall'ingress (mostra le chat, quindi niente accesso col token).
             if (scope.get("client") or ("",))[0] != INGRESS_GATEWAY:
@@ -575,6 +586,7 @@ class TokenAuth:
                 b"<img src='qr.png" + qs + b"' style='width:min(90vmin,520px);image-rendering:pixelated'>"
                 b"<p>Se l'immagine non c'e', il QR non e' (piu') richiesto.</p>"
                 + (b"<p><a href='screen'>Schermo di WhatsApp Web (Chromium)</a></p>" if self.screen and not qs else b"")
+                + (b"<p><a href='stats'>Memoria usata dall'add-on</a></p>" if self.stats and not qs else b"")
                 + b"</body>"
             )
             await self._reply(send, 200, html, b"text/html; charset=utf-8")
@@ -625,4 +637,4 @@ def build_app(cfg: Config, source: Source, sender: Sender):
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     return TokenAuth(app, cfg.mcp_token, qr_path=cfg.data_dir / "qr.png",
-                     screen=getattr(source, "screenshot", None))
+                     screen=getattr(source, "screenshot", None), stats=getattr(source, "memory_report", None))
