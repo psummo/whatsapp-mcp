@@ -9,12 +9,13 @@ con **Python**, e ha due motori a scelta:
 | | `neonize` (consigliato) | `browser` |
 |---|---|---|
 | Come parla con WhatsApp | libreria whatsmeow (Go) tramite neonize | WhatsApp Web in Chromium, guidato da Playwright |
-| RAM | ~100-150 MB | ~400-700 MB |
+| RAM | ~100-150 MB | ~500-700 MB con `light_browser` (default; ~900 MB senza), più alta per qualche minuto mentre WhatsApp Web si sincronizza all'avvio |
 | Invio ai gruppi | sì | sì (apre la chat del gruppo) |
 | Messaggi salvati | archivio SQLite con retention | **nessuno**: legge dal vivo da WhatsApp Web |
 | Non letti | no (mostra i ricevuti nelle ultime 12 ore) | sì, senza segnarli come letti |
 | Robustezza | buona, whatsmeow è molto mantenuto | fragile: dipende da parti interne di WhatsApp Web |
 | Abbinamento | codice a 8 caratteri o QR | codice (tentativo) o QR |
+| Messaggi vocali | indicati come vocale | trascrizione locale opzionale con whisper.cpp (~+400 MB solo durante la trascrizione, modello `base`) |
 
 > **Avvertenza.** Entrambi i motori usano WhatsApp in modo non previsto
 > dai termini d'uso. Il numero può essere bloccato. Il rischio è più
@@ -52,7 +53,8 @@ Regole applicate dal codice, non lasciate all'AI:
 
 Strumenti MCP: `list_chats`, `unread_messages`, `list_messages`,
 `search_messages` (su una chat; se l'utente non dice quale, l'assistente
-la chiede), `prepare_message`, `confirm_send`, `whatsapp_status`.
+la chiede), `listen_voice` (seguito dei vocali trascritti, solo browser),
+`prepare_message`, `confirm_send`, `whatsapp_status`.
 
 ## Installazione
 
@@ -96,7 +98,13 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 | `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Numeri o gruppi (`…@g.us`); vuoto = nessun invio |
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
 | `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; i gruppi no) |
-| `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse |
+| `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse, per usare meno RAM |
+| `VOICE_TRANSCRIPTION` / `voice_transcription` | `false` | Solo browser: trascrive i vocali in locale con whisper.cpp |
+| `WHISPER_MODEL` / `whisper_model` | `base` | Modello di trascrizione, da `tiny` a `large-v3` (anche compressi q5/q8) |
+| `WHISPER_THREADS` / `whisper_threads` | `4` | Core usati durante una trascrizione |
+| `VOICE_LANGUAGE` / `voice_language` | `it` | Lingua dei vocali, oppure `auto` |
+| `VOICE_MAX_SECONDS` / `voice_max_seconds` | `120` | I vocali più lunghi non vengono trascritti |
+| `VOICE_VOCABULARY` / `voice_vocabulary` | `Grok, Claude, MCP, ...` | Parole e nomi che whisper deve aspettarsi |
 | `MAX_SENDS_PER_HOUR` / `max_sends_per_hour` | `5` | Limite di invii |
 | `RETENTION_DAYS` / `retention_days` | `7` | Solo neonize: cancella i messaggi più vecchi |
 | `MAX_MESSAGES_PER_CHAT` / `max_messages_per_chat` | `300` | Solo neonize: messaggi conservati per chat |
@@ -120,8 +128,9 @@ Cloudflare Tunnel (o simili) verso la porta 8099.
 
 ```
 whatsapp_mcp/            add-on neonize + pacchetto Python (codice principale)
-  wamcp/                 config, store, server MCP, motori wa.py (neonize) e browser.py
-whatsapp_mcp_browser/    add-on browser: copia di wamcp + Dockerfile con Chromium
+  wamcp/                 config, store, server MCP, motori wa.py (neonize) e browser.py,
+                         transcribe.py (vocali con whisper.cpp)
+whatsapp_mcp_browser/    add-on browser: copia di wamcp + Dockerfile con Chromium e whisper.cpp
 scripts/sync_addons.sh   copia wamcp nell'add-on browser (HA costruisce per cartella)
 tests/                   test (pytest); test_browser_e2e usa Chromium con una finta WhatsApp Web
 ```
