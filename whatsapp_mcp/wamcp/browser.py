@@ -49,9 +49,9 @@ LIGHT_ARGS = [
     "--blink-settings=imagesEnabled=false",
     "--renderer-process-limit=1",
     # Pagina, frame di altri siti e service worker nello stesso renderer, niente
-    # renderer "di scorta" pronto in anticipo, GPU (software) dentro il processo principale.
+    # renderer "di scorta" pronto in anticipo. (--in-process-gpu provato nella 0.4.6:
+    # sul Pi il processo principale cresceva piu' della GPU risparmiata.)
     "--disable-site-isolation-trials",
-    "--in-process-gpu",
     "--disable-background-networking",
     "--disable-sync",
     "--disable-default-apps",

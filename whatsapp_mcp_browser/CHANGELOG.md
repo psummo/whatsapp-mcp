@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.7
+
+- Tolto `--in-process-gpu`: sul Raspberry il processo principale di Chromium cresceva
+  (da ~50 a ~110 MB) piu' di quanto si risparmiava togliendo il processo GPU (~26 MB).
+
 ## 0.4.6
 
 - Meno memoria con `light_browser`: pagina, frame di altri siti e service worker di
