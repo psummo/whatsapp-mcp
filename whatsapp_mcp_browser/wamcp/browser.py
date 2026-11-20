@@ -48,6 +48,10 @@ LIGHT_ARGS = [
     "--enable-low-end-device-mode",
     "--blink-settings=imagesEnabled=false",
     "--renderer-process-limit=1",
+    # Pagina, frame di altri siti e service worker nello stesso renderer, niente
+    # renderer "di scorta" pronto in anticipo, GPU (software) dentro il processo principale.
+    "--disable-site-isolation-trials",
+    "--in-process-gpu",
     "--disable-background-networking",
     "--disable-sync",
     "--disable-default-apps",
@@ -59,7 +63,8 @@ LIGHT_ARGS = [
     "--mute-audio",
     "--autoplay-policy=no-user-gesture-required",
     "--disable-features=Translate,MediaRouter,OptimizationHints,BackForwardCache,"
-    "InterestFeedContentSuggestions,CalculateNativeWinOcclusion",
+    "InterestFeedContentSuggestions,CalculateNativeWinOcclusion,"
+    "IsolateOrigins,site-per-process,SpareRendererForSitePerProcess",
 ]
 MEM_LOG_FIRST = 600  # primo rapporto sulla memoria 10 minuti dopo l'avvio
 MEM_LOG_EVERY = 1800  # poi ogni 30 minuti
@@ -489,6 +494,9 @@ class BrowserWhatsApp:
                 args=CHROMIUM_ARGS + (LIGHT_ARGS if self.cfg.light_browser else []),
             )
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            for extra in ctx.pages[1:]:  # schede in più (es. ripristinate dal profilo)
+                await extra.close()
+            ctx.on("page", self._close_extra_page)
             self._page = page
             await page.goto(WA_URL, wait_until="domcontentloaded")
             log.info("WhatsApp Web aperto, in attesa di collegamento...")
@@ -525,9 +533,39 @@ class BrowserWhatsApp:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
 
+    async def _close_extra_page(self, extra) -> None:
+        """Chiude le schede aperte da WhatsApp Web (link, popup): ognuna costa un renderer."""
+        try:
+            log.info("Chiusa una scheda in più aperta da WhatsApp Web: %s", extra.url[:80])
+            await extra.close()
+        except Exception as e:  # noqa: BLE001
+            log.debug("Chiusura scheda non riuscita: %s", e)
+
+    @staticmethod
+    def _browser_contents(page) -> str:
+        """Cosa tiene aperto Chromium: schede, service worker, frame di altri siti."""
+        def host(url: str) -> str:
+            return url.split("/")[2] if url.count("/") >= 2 else url[:40]
+        ctx = page.context
+        parts = [f"schede {len(ctx.pages)}"]
+        try:
+            sws = [host(w.url) for w in ctx.service_workers]
+            parts.append(f"service worker {len(sws)}" + (f" ({', '.join(sws)})" if sws else ""))
+        except Exception:  # noqa: BLE001
+            pass
+        main = host(page.url)
+        frames = [host(f.url) for f in page.frames[1:] if f.url.startswith("http")]
+        others = sorted({h for h in frames if h != main})
+        parts.append(f"frame {len(page.frames) - 1}" + (f" (altri siti: {', '.join(others)})" if others else ""))
+        return ", ".join(parts)
+
     async def _page_memory(self, page) -> dict:
         """Memoria JavaScript della pagina (via CDP) e quanti oggetti tiene WhatsApp Web."""
         out: dict = {}
+        try:
+            out["chromium"] = self._browser_contents(page)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Contenuto di Chromium non disponibile: %s", e)
         try:
             cdp = await page.context.new_cdp_session(page)
             await cdp.send("Performance.enable")

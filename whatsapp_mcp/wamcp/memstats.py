@@ -101,10 +101,12 @@ def format_report(procs: list[dict], page: dict) -> str:
         sw = f" (+{p['swap_mb']} MB swap)" if p["swap_mb"] else ""
         lines.append(f"  {p['nome']}{n}: {p['pss_mb']} MB{sw}")
     if page:
+        if page.get("chromium"):
+            lines.append(f"  Chromium, aperti: {page['chromium']}")
         js = page.get("js_heap_mb")
         if js is not None:
             lines.append(f"  WhatsApp Web, JavaScript: {js} MB usati su {page.get('js_heap_total_mb')} MB")
-        counts = {k: v for k, v in page.items() if k not in ("js_heap_mb", "js_heap_total_mb") and v is not None}
+        counts = {k: v for k, v in page.items() if k not in ("js_heap_mb", "js_heap_total_mb", "chromium") and v is not None}
         if counts:
             lines.append("  WhatsApp Web, in memoria: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     return "\n".join(lines)

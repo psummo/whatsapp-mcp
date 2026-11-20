@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.6
+
+- Meno memoria con `light_browser`: pagina, frame di altri siti e service worker di
+  WhatsApp Web nello stesso processo di Chromium (niente isolamento dei siti né renderer
+  "di scorta"), GPU software dentro il processo principale (niente processo GPU separato).
+- Le schede in più (ripristinate dal profilo o aperte da WhatsApp Web) vengono chiuse.
+- Rapporto sulla memoria: nuova riga "Chromium, aperti" con schede, service worker e frame
+  di altri siti, per capire cosa occupa i renderer.
+
 ## 0.4.5
 
 - Rapporto sulla memoria: quanto occupa ogni parte dell'add-on (server Python, processo
