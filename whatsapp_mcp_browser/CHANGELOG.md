@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.13
+
+- La comunità resta solo una mappa: i sottogruppi si chiamano col loro nome
+  (es. "Mercatino Gruppo tesla Puglia & Basilicata"); "(comunità …)" si aggiunge solo
+  quando lo stesso nome compare in un'altra chat, per distinguerli.
+
 ## 0.4.12
 
 - Comunità (es. Tesla Puglia & Basilicata): per l'assistente sono UNA chat. `list_chats`

@@ -338,15 +338,16 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
     policy = SendPolicy(cfg, source)
     mcp = MCPServer(name="whatsapp", instructions=INSTRUCTIONS, version="0.3.0")
 
-    state = {"coms": {}}
+    state: dict = {"coms": {}, "labels": {}}
 
     def chat_list() -> list[dict]:
         rows = source.chats()
         state["coms"] = communities.build(rows)
+        state["labels"] = communities.labels(state["coms"], rows)
         return rows
 
     def label(c: dict) -> str:
-        return communities.display_name(state["coms"], c)
+        return state["labels"].get(c.get("jid", "")) or c.get("name") or c.get("jid", "")
 
     def resolve(chat: str):
         """Chat per id, numero o nome -> (chat, candidati). Il nome di una comunità

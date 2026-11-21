@@ -402,6 +402,8 @@ class CommunitySource(LiveSource):
             dict(g, jid="5@g.us", name="Mercatino Gruppo tesla Puglia & Basilicata", last_ts=t - 5,
                  community="1@g.us"),
             dict(g, jid="4@g.us", name="Famiglia", last_ts=t - 100),
+            dict(g, jid="6@g.us", name="kWh Recharge 0,37", last_ts=t - 50, community="1@g.us"),
+            dict(g, jid="7@g.us", name="kWh Recharge 0,37", last_ts=t - 60),
         ]
 
 
@@ -422,7 +424,9 @@ def test_communities(tmp_path):
         call(client, "list_messages", {"chat": "bacheca di Tesla Puglia & Basilicata"})
         assert src.calls[-1][0] == "3@g.us"
         out = call(client, "list_messages", {"chat": "Mercatino"})
-        assert "Mercatino Gruppo tesla Puglia & Basilicata (comunità Tesla Puglia & Basilicata)" in out
+        assert out.startswith("Chat: Mercatino Gruppo tesla Puglia & Basilicata (")  # nome unico: niente comunità
         assert src.calls[-1][0] == "5@g.us"
+        out = call(client, "list_messages", {"chat": "kWh Recharge"})  # nome ripetuto: si distingue
+        assert "kWh Recharge 0,37 (comunità Tesla Puglia & Basilicata), kWh Recharge 0,37." in out, out
         out = call(client, "prepare_message", {"to": "Tesla Puglia & Basilicata", "text": "ciao"})
         assert "Bozza" in out and "Destinatario: Tesla Puglia & Basilicata" in out

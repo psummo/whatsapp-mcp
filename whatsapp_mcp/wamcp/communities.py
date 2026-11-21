@@ -62,19 +62,32 @@ def of_chat(coms: dict[str, Community], jid: str) -> Community | None:
     return None
 
 
-def display_name(coms: dict[str, Community], chat: dict) -> str:
-    """Nome da mostrare all'assistente: la comunità per il sottogruppo principale,
-    'Bacheca di X' per la bacheca, 'Sottogruppo (comunità X)' per gli altri."""
-    name = chat.get("name") or chat.get("jid", "")
-    com = of_chat(coms, chat.get("jid", ""))
-    if com is None:
-        return name
-    if chat.get("bacheca"):
-        return f"Bacheca di {com.name}"
-    main = com.main
-    if main is not None and main["jid"] == chat["jid"]:
-        return com.name
-    return f"{name} (comunità {com.name})"
+def labels(coms: dict[str, Community], chats: list[dict]) -> dict[str, str]:
+    """{jid: nome da mostrare}. Il gruppo principale prende il nome della comunità, la
+    bacheca diventa "Bacheca di X"; gli altri sottogruppi tengono il loro nome, e solo se
+    quel nome è ripetuto in un'altra chat si aggiunge "(comunità X)"."""
+    base: dict[str, str] = {}
+    owner: dict[str, Community] = {}
+    for com in coms.values():
+        main = com.main
+        for s in com.subs:
+            owner[s["jid"]] = com
+            if s.get("bacheca"):
+                base[s["jid"]] = f"Bacheca di {com.name}"
+            elif main is not None and s["jid"] == main["jid"]:
+                base[s["jid"]] = com.name
+    for c in chats:
+        if not c.get("community_root"):
+            base.setdefault(c["jid"], c.get("name") or c["jid"])
+    count: dict[str, int] = {}
+    for name in base.values():
+        count[name.casefold()] = count.get(name.casefold(), 0) + 1
+    out = {}
+    for jid, name in base.items():
+        com = owner.get(jid)
+        dup = count[name.casefold()] > 1
+        out[jid] = f"{name} (comunità {com.name})" if dup and com and name != com.name else name
+    return out
 
 
 _BACHECA = re.compile(r"\bbacheca\b(\s+(di|della|del|dei|delle)\b)?", re.IGNORECASE)
