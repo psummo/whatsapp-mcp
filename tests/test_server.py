@@ -386,3 +386,43 @@ def test_stats_page_only_from_ingress(tmp_path):
 
     assert asyncio.run(call("/stats", INGRESS_GATEWAY)) == (200, "Memoria dell'add-on: 1 MB".encode())
     assert asyncio.run(call("/stats", "192.168.1.5", b"token=" + b"t" * 30))[0] == 404
+
+
+class CommunitySource(LiveSource):
+    """Comunità come Tesla Puglia & Basilicata: contenitore, bacheca e sottogruppi."""
+
+    def chats(self):
+        t = self.msg["ts"]
+        g = dict(is_group=True, archived=False, known=False, unread=0)
+        return [
+            dict(g, jid="1@g.us", name="Tesla Puglia & Basilicata", last_ts=t, community_root=True),
+            dict(g, jid="2@g.us", name="TESLA PUGLIA & BASILICATA", last_ts=t - 10, community="1@g.us", unread=3),
+            dict(g, jid="3@g.us", name="Tesla Puglia & Basilicata", last_ts=t - 20, community="1@g.us",
+                 bacheca=True, announce=True),
+            dict(g, jid="5@g.us", name="Mercatino Gruppo tesla Puglia & Basilicata", last_ts=t - 5,
+                 community="1@g.us"),
+            dict(g, jid="4@g.us", name="Famiglia", last_ts=t - 100),
+        ]
+
+
+def test_communities(tmp_path):
+    cfg = Config(mcp_token=TOKEN, data_dir=tmp_path, allowed_recipients=frozenset({"2@g.us"}))
+    src = CommunitySource()
+    with TestClient(build_app(cfg, src, FakeSender())) as client:
+        out = call(client, "list_chats")
+        assert out.count('"chat": "Tesla Puglia & Basilicata"') == 1, out  # una sola voce per la comunità
+        assert '"comunità": true' in out and '"nome": "Bacheca"' in out and '"principale": true' in out
+        assert "1@g.us" not in out  # contenitore nascosto
+        # il nome della comunità, in qualunque maiuscolo, è il gruppo principale
+        for name in ("Tesla Puglia & Basilicata", "TESLA PUGLIA & BASILICATA", "tesla puglia & basilicata",
+                     "tesla puglia"):
+            out = call(client, "list_messages", {"chat": name})
+            assert out.startswith("Chat: Tesla Puglia & Basilicata ("), (name, out)
+            assert src.calls[-1][0] == "2@g.us"
+        call(client, "list_messages", {"chat": "bacheca di Tesla Puglia & Basilicata"})
+        assert src.calls[-1][0] == "3@g.us"
+        out = call(client, "list_messages", {"chat": "Mercatino"})
+        assert "Mercatino Gruppo tesla Puglia & Basilicata (comunità Tesla Puglia & Basilicata)" in out
+        assert src.calls[-1][0] == "5@g.us"
+        out = call(client, "prepare_message", {"to": "Tesla Puglia & Basilicata", "text": "ciao"})
+        assert "Bozza" in out and "Destinatario: Tesla Puglia & Basilicata" in out

@@ -63,22 +63,24 @@ def test_describe_chats():
     assert "Estraneo" not in out and "Stati" not in out
 
 
-def test_describe_chats_groups_details_and_communities():
+def test_describe_chats_communities():
     from wamcp.browser import describe_chats
     from wamcp.config import Config
 
     raw = [
-        {"id": "1@g.us", "name": "Tesla Puglia", "t": 300, "g": {"n": 400, "parent": True}},
-        {"id": "2@g.us", "name": "Tesla Puglia", "t": 200, "g": {"n": 120, "sub": True}},
-        {"id": "3@g.us", "name": "Tesla Puglia", "t": 100, "g": {"n": 9, "announce": True}},
-        {"id": "4@g.us", "name": "Famiglia", "t": 50, "g": {"n": 5}},
+        {"id": "1@g.us", "name": "Tesla Puglia & Basilicata", "t": 300, "g": {"parent": True}},
+        {"id": "2@g.us", "name": "TESLA PUGLIA & BASILICATA", "t": 200, "g": {"parentId": "1@g.us"}},
+        {"id": "3@g.us", "name": "Tesla Puglia & Basilicata", "t": 100,
+         "g": {"parentId": "1@g.us", "bacheca": True, "announce": True}},
+        {"id": "5@g.us", "name": "Mercatino", "t": 150, "g": {"parentId": "1@g.us"}},
+        {"id": "4@g.us", "name": "Famiglia", "t": 50, "g": {}},
     ]
     out = describe_chats(Config(), raw)
-    assert "1@g.us" not in out and "Nascosti 1 gruppi contenitore" in out
-    assert "2@g.us" in out and "3@g.us" in out
-    assert out.count("NOME RIPETUTO") == 2
-    assert "120 partecipanti" in out and "sottogruppo di comunità" in out and "solo admin scrivono" in out
-    assert "Famiglia" in out and "NOME RIPETUTO" not in out.split("Famiglia")[1]
+    print(out)
+    assert "1@g.us" not in out and "partecipanti" not in out
+    assert "Comunità Tesla Puglia & Basilicata: gruppo principale TESLA PUGLIA & BASILICATA  →  2@g.us" in out
+    assert "· Bacheca  →  3@g.us  [bacheca, solo admin" in out and "· Mercatino  →  5@g.us" in out
+    assert out.count("Comunità") == 1 and "Famiglia  →  4@g.us" in out
 
 
 def test_light_browser_option():

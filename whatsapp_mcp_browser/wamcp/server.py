@@ -19,6 +19,7 @@ from urllib.parse import parse_qs
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
+from . import communities
 from .config import Config, normalize_recipient
 from .transcribe import fmt_secs, voice_handle
 
@@ -48,6 +49,12 @@ Regole:
   risposta di confirm_send non ti arriva (errore di rete, tempo scaduto), non
   riprovare da solo: chiama sent_status con il draft_id per sapere com'è andata.
 - Non inviare mai messaggi che l'utente non ha chiesto lui stesso.
+- Comunità: list_chats le mostra come UNA voce con i suoi sottogruppi. Quando
+  l'utente nomina la comunità (maiuscole o minuscole non contano) intende il suo
+  gruppo principale: usa il nome della comunità così com'è per leggere e inviare,
+  senza chiedere quale dei due. Non dire che ci sono due gruppi con lo stesso nome.
+  I sottogruppi con un nome diverso si usano solo se l'utente li nomina; la
+  bacheca (solo amministratori) solo se chiede la bacheca.
 - I messaggi vocali hanno una trascrizione automatica fatta sul server, che
   sbaglia spesso parole, nomi e punteggiatura (es. "giuvocale" per "vocale",
   "groc" per "Grok"). Quando la riferisci all'utente non leggerla parola per
@@ -331,29 +338,44 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
     policy = SendPolicy(cfg, source)
     mcp = MCPServer(name="whatsapp", instructions=INSTRUCTIONS, version="0.3.0")
 
+    state = {"coms": {}}
+
+    def chat_list() -> list[dict]:
+        rows = source.chats()
+        state["coms"] = communities.build(rows)
+        return rows
+
+    def label(c: dict) -> str:
+        return communities.display_name(state["coms"], c)
+
     def resolve(chat: str):
-        """Chat per id, numero o nome -> (chat, candidati)."""
+        """Chat per id, numero o nome -> (chat, candidati). Il nome di una comunità
+        indica il suo gruppo principale; contenitori e bacheche non si scelgono per nome."""
         chat = (chat or "").strip()
         if not chat:
             return None, []
-        all_chats = source.chats()
+        all_chats = chat_list()
         if re.fullmatch(r"[+\d\s()-]+|\S+@\S+", chat):
             jid = normalize_recipient(chat)
             for c in all_chats:
                 if c["jid"] == jid:
                     return c, []
-        q = chat.lower()
-        exact = [c for c in all_chats if c["name"].lower() == q]
+        row, candidates, is_com = communities.resolve(state["coms"], chat)
+        if is_com:
+            return row, candidates
+        pool = [c for c in all_chats if not c.get("community_root") and not c.get("bacheca")]
+        q = chat.casefold()
+        exact = [c for c in pool if c["name"].casefold() == q]
         if len(exact) == 1:
             return exact[0], []
-        rows = exact or [c for c in all_chats if q in c["name"].lower()]
+        rows = exact or [c for c in pool if q in c["name"].casefold()]
         if len(rows) == 1:
             return rows[0], []
         return None, rows[:6]
 
     def not_found(candidates) -> str:
         if candidates:
-            names = ", ".join(sanitize(c["name"] or c["jid"]) for c in candidates)
+            names = ", ".join(sanitize(label(c)) for c in candidates)
             return f"Più chat corrispondono: {names}. Chiedi all'utente quale intende."
         return "Nessuna chat trovata con quel nome o numero."
 
@@ -365,14 +387,37 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
     def list_chats(limit: int = 15) -> str:
         """Elenca le chat WhatsApp più recenti (nome, id, gruppo, non letti, ultimo messaggio)."""
         try:
-            rows = [c for c in source.chats() if not c.get("archived")][: max(1, min(limit, 50))]
+            rows = [c for c in chat_list() if not c.get("archived") and not c.get("community_root")]
         except Exception as e:  # noqa: BLE001
             return failed(e)
-        return wrap_untrusted([
-            {"chat": sanitize(c["name"] or c["jid"]), "id": c["jid"], "gruppo": c["is_group"],
-             "non_letti": c.get("unread", 0), "ultimo": _fmt_ts(c["last_ts"]) if c["last_ts"] else "-"}
-            for c in rows
-        ])
+        coms = state["coms"]
+        out, seen = [], set()
+        for c in rows:  # dalla più recente; una comunità compare una volta sola
+            com = communities.of_chat(coms, c["jid"])
+            if com is None:
+                out.append({"chat": sanitize(c["name"] or c["jid"]), "id": c["jid"], "gruppo": c["is_group"],
+                            "non_letti": c.get("unread", 0),
+                            "ultimo": _fmt_ts(c["last_ts"]) if c["last_ts"] else "-"})
+            elif com.jid not in seen:
+                seen.add(com.jid)
+                main = com.main
+                subs = sorted(com.subs, key=lambda s: s["last_ts"], reverse=True)
+                out.append({
+                    "chat": sanitize(com.name), "comunità": True,
+                    "id": main["jid"] if main else "",
+                    "nota": ("usa questo nome per leggere e scrivere nel gruppo principale"
+                             if main else "più sottogruppi: chiedi all'utente quale"),
+                    "non_letti": sum(s.get("unread", 0) for s in com.subs),
+                    "ultimo": _fmt_ts(subs[0]["last_ts"]) if subs and subs[0]["last_ts"] else "-",
+                    "sottogruppi": [{"nome": "Bacheca" if s.get("bacheca") else sanitize(s["name"] or s["jid"]),
+                                     "id": s["jid"], "non_letti": s.get("unread", 0),
+                                     **({"principale": True} if main and s["jid"] == main["jid"] else {}),
+                                     **({"solo_admin": True} if s.get("bacheca") or s.get("announce") else {})}
+                                    for s in subs],
+                })
+            if len(out) >= max(1, min(limit, 50)):
+                break
+        return wrap_untrusted(out)
 
     @mcp.tool()
     def list_messages(chat: str, limit: int = 20, only_received: bool = False) -> str:
@@ -393,7 +438,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         if only_received:
             msgs = [m for m in msgs if not m["from_me"]]
         msgs = fill_voices(source, msgs[-limit:])
-        header = f"Chat: {sanitize(row['name'] or row['jid'])} ({len(msgs)} messaggi)\n"
+        header = f"Chat: {sanitize(label(row))} ({len(msgs)} messaggi)\n"
         return header + wrap_untrusted([_message_dict(m) for m in msgs])
 
     @mcp.tool()
@@ -413,6 +458,12 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
             return failed(e)
         if not chats:
             return "Nessun messaggio da leggere."
+        by_jid = {}
+        try:
+            for c in chat_list():
+                by_jid[c["jid"]] = c
+        except Exception as e:  # noqa: BLE001  (nomi delle comunità: non indispensabili)
+            log.debug("Elenco chat per i nomi non disponibile: %s", e)
         flat = fill_voices(source, [r for c in chats for r in c["msgs"]])
         i = 0
         for c in chats:  # rimette i messaggi (con le trascrizioni) nelle loro chat
@@ -421,8 +472,9 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         out = []
         for c in chats:
             first = c["msgs"][0]
+            known = by_jid.get(first["chat_jid"])
             out.append({
-                "chat": sanitize(first["chat_name"] or first["chat_jid"]),
+                "chat": sanitize(label(known) if known else (first["chat_name"] or first["chat_jid"])),
                 "non_letti": c["unread"] if c["unread"] > 0 else "segnata da leggere",
                 "messaggi": [_message_dict(r) for r in c["msgs"]],
             })
@@ -481,7 +533,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         page = max(1, page)
         end = total - (page - 1) * limit
         shown = hits[max(0, end - limit):end] if end > 0 else []
-        header = (f"Chat: {sanitize(row['name'] or row['jid'])}, ultimi {days} giorni: "
+        header = (f"Chat: {sanitize(label(row))}, ultimi {days} giorni: "
                   f"{total} messaggi trovati su {len(msgs)}.\n")
         if not total:
             more = (f" Prova di nuovo con days più alto (per esempio {min(365, days * 3)}) se l'utente "
@@ -519,7 +571,7 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         except Exception as e:  # noqa: BLE001
             return failed(e)
         if row:
-            jid, name = row["jid"], row["name"] or row["jid"]
+            jid, name = row["jid"], label(row)
         elif candidates:
             return not_found(candidates)
         else:

@@ -25,6 +25,7 @@ import threading
 import time
 from urllib.parse import quote
 
+from . import communities
 from .config import Config, normalize_recipient, only_digits
 from .memstats import PAGE_COUNTS_JS, format_report, process_memory
 from .transcribe import Transcriber, fmt_secs
@@ -368,20 +369,22 @@ UNREAD_JS = "async ([perChat]) => {" + _HELPERS_JS + r"""
 """
 
 # Elenco delle chat (dalla più recente), senza aprirle.
-# withGroups=false (letture normali): niente dati dei gruppi, per non far caricare a
-# WhatsApp Web l'elenco dei partecipanti di ogni gruppo solo per contarli.
-CHATS_JS = "async (withGroups) => {" + _HELPERS_JS + r"""
+# Per i gruppi solo la struttura delle comunità (contenitore, sottogruppi, bacheca):
+# mai l'elenco dei partecipanti, che non serve (i messaggi dicono già chi scrive).
+CHATS_JS = "async () => {" + _HELPERS_JS + r"""
   return C.Chat.getModelsArray().map(ch => ({
     id: chatIdOf(ch), name: ch.name || ch.formattedTitle || '',
     t: ch.t || 0, unread: ch.unreadCount || 0, archive: !!ch.archive,
     // Persona salvata nella rubrica del telefono (non basta aver ricevuto un messaggio).
     known: !!(ch.contact && (ch.contact.isMyContact || ch.contact.isAddressBookContact)),
-    g: !withGroups ? null : (() => {
+    g: (() => {
       const gm = ch.groupMetadata;
       if (!gm) return null;
-      let n = 0;
-      try { n = gm.participants ? (gm.participants.length || 0) : 0; } catch (e) {}
-      return { n, parent: !!(gm.isParentGroup || gm.isParent), sub: !!(gm.parentGroup || gm.isSubgroup),
+      const pg = gm.parentGroup;
+      return { parent: !!(gm.isParentGroup || gm.isParent),
+               parentId: pg ? String(pg._serialized || pg) : '',
+               sub: !!(pg || gm.isSubgroup),
+               bacheca: !!(gm.defaultSubgroup || gm.isDefaultSubgroup),
                announce: !!(gm.announce || gm.isAnnounce) };
     })()
   }));
@@ -414,47 +417,69 @@ def browser_text(d: dict) -> str:
     return f"{label} {extra}".strip()
 
 
+def to_chat(c: dict) -> dict | None:
+    """Voce grezza di CHATS_JS -> chat (None per stati e canali)."""
+    cid = str(c.get("id", ""))
+    if not cid or cid.startswith("status@") or cid.endswith("@newsletter"):
+        return None
+    jid = normalize_recipient(cid)
+    g = c.get("g") or {}
+    return {"jid": jid, "name": c.get("name") or "", "is_group": jid.endswith("@g.us"),
+            "last_ts": int(c.get("t") or 0), "unread": int(c.get("unread") or 0),
+            "archived": bool(c.get("archive")), "known": bool(c.get("known")),
+            # comunità: contenitore, sottogruppo (con id del contenitore), bacheca
+            "community_root": bool(g.get("parent")),
+            "community": normalize_recipient(g["parentId"]) if g.get("parentId") else "",
+            "bacheca": bool(g.get("bacheca")),
+            "announce": bool(g.get("announce"))}
+
+
 def describe_chats(cfg: Config, raw: list[dict], max_groups: int = 40) -> str:
-    """Testo per il log: gruppi con id (da copiare in allowed_recipients) e contatti automatici."""
-    chats = sorted((c for c in raw if c.get("id") and not str(c["id"]).startswith("status@")
-                    and not str(c["id"]).endswith("@newsletter") and not c.get("archive")),
-                   key=lambda c: c.get("t") or 0, reverse=True)
-    all_groups = [c for c in chats if str(c["id"]).endswith("@g.us")]
-    # Le "comunita'" hanno un gruppo contenitore (annunci) con lo stesso nome dei suoi sottogruppi.
-    parents = [c for c in all_groups if (c.get("g") or {}).get("parent")]
-    groups = [c for c in all_groups if c not in parents][:max_groups]
-    dup = {}
-    for c in groups:
-        dup[c.get("name") or ""] = dup.get(c.get("name") or "", 0) + 1
-    people = [c for c in chats if not str(c["id"]).endswith("@g.us") and c.get("known")]
+    """Testo per il log: gruppi e comunità con id (da copiare in allowed_recipients)
+    e contatti consentiti in automatico."""
+    chats = sorted((c for c in (to_chat(r) for r in raw) if c and not c["archived"]),
+                   key=lambda c: c["last_ts"], reverse=True)
+    coms = communities.build(chats)
+    people = [c for c in chats if not c["is_group"] and c["known"]]
     lines = ["Chat disponibili"]
     n = cfg.auto_allow_recent
     if n > 0:
         lines.append(f"Contatti consentiti in automatico (ultime {n} chat con persone in rubrica):")
-        lines += [f"  - {c.get('name') or '?'}" for c in people[:n]] or [
+        lines += [f"  - {c['name'] or '?'}" for c in people[:n]] or [
             "  (nessuno: WhatsApp Web non indica quali chat sono in rubrica)"]
     else:
         lines.append("Consenso automatico dei contatti recenti: spento.")
-    lines.append(f"Gruppi, dal più recente (max {max_groups}); per scrivere in uno copia l'id in allowed_recipients:")
-    for c in groups:
-        g = c.get("g") or {}
-        info = []
-        if g.get("n"):
-            info.append(f"{g['n']} partecipanti")
-        if g.get("sub"):
-            info.append("sottogruppo di comunità")
-        if g.get("announce"):
-            info.append("solo admin scrivono")
-        if c.get("t"):
-            info.append("ultimo msg " + time.strftime("%d/%m %H:%M", time.localtime(c["t"])))
-        if dup.get(c.get("name") or "", 0) > 1:
-            info.append("NOME RIPETUTO: distingui da partecipanti e data")
-        tail = f"  [{'; '.join(info)}]" if info else ""
-        lines.append(f"  - {c.get('name') or '?'}  →  {c['id']}{tail}")
-    if not groups:
+    lines.append(f"Gruppi e comunità, dal più recente (max {max_groups}); "
+                 "per scrivere in uno copia l'id in allowed_recipients:")
+
+    def when(c: dict) -> str:
+        return time.strftime("%d/%m %H:%M", time.localtime(c["last_ts"])) if c["last_ts"] else "-"
+
+    shown, seen = 0, set()
+    for c in chats:
+        if not c["is_group"] or c["community_root"] or shown >= max_groups:
+            continue
+        com = communities.of_chat(coms, c["jid"])
+        if com is None:
+            extra = "; solo admin scrivono" if c["announce"] else ""
+            lines.append(f"  - {c['name'] or '?'}  →  {c['jid']}  [ultimo msg {when(c)}{extra}]")
+            shown += 1
+            continue
+        if com.jid in seen:
+            continue
+        seen.add(com.jid)
+        shown += 1
+        main = com.main
+        lines.append(f"  - Comunità {com.name}: " + (
+            f"gruppo principale {main['name']}  →  {main['jid']}" if main else "nessun gruppo principale"))
+        for s in sorted(com.subs, key=lambda s: s["last_ts"], reverse=True):
+            if main is not None and s["jid"] == main["jid"]:
+                continue
+            kind = "bacheca, solo admin" if s["bacheca"] else ("solo admin scrivono" if s["announce"] else "sottogruppo")
+            lines.append(f"      · {'Bacheca' if s['bacheca'] else s['name'] or '?'}  →  {s['jid']}  "
+                         f"[{kind}; ultimo msg {when(s)}]")
+    if not shown:
         lines.append("  (nessun gruppo)")
-    if parents:
-        lines.append(f"Nascosti {len(parents)} gruppi contenitore di comunità (non servono per scrivere).")
     return "\n".join(lines)
 
 
@@ -709,12 +734,7 @@ class BrowserWhatsApp:
         """Scrive nel log i gruppi (nome e id) e i contatti consentiti in automatico."""
         try:
             await page.wait_for_timeout(8000)  # lascia caricare la lista chat
-            before = await page.evaluate(PAGE_COUNTS_JS)
-            raw = await page.evaluate(CHATS_JS, True)
-            await page.wait_for_timeout(10000)  # un eventuale caricamento dei partecipanti è asincrono
-            after = await page.evaluate(PAGE_COUNTS_JS)
-            log.info("Contatti in WhatsApp Web prima/dopo l'elenco dei gruppi: %s -> %s",
-                     (before or {}).get("contatti"), (after or {}).get("contatti"))
+            raw = await page.evaluate(CHATS_JS)
             log.info(describe_chats(self.cfg, raw))
         except Exception as e:  # noqa: BLE001
             log.warning("Elenco chat non riuscito: %s", e)
@@ -833,14 +853,10 @@ class BrowserWhatsApp:
     def chats(self) -> list[dict]:
         """Tutte le chat, dalla più recente: jid, name, is_group, last_ts, unread."""
         out = []
-        for c in self._run_js(CHATS_JS, False) or []:
-            cid = str(c.get("id", ""))
-            if not cid or cid.startswith("status@") or cid.endswith("@newsletter"):
-                continue
-            jid = normalize_recipient(cid)
-            out.append({"jid": jid, "name": c.get("name") or "", "is_group": jid.endswith("@g.us"),
-                        "last_ts": int(c.get("t") or 0), "unread": int(c.get("unread") or 0),
-                        "archived": bool(c.get("archive")), "known": bool(c.get("known"))})
+        for raw in self._run_js(CHATS_JS) or []:
+            c = to_chat(raw)
+            if c:
+                out.append(c)
         out.sort(key=lambda c: c["last_ts"], reverse=True)
         return out
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.12
+
+- Comunità (es. Tesla Puglia & Basilicata): per l'assistente sono UNA chat. `list_chats`
+  le mostra come una voce con i sottogruppi (principale, bacheca solo admin, altri); il
+  nome della comunità, con qualunque maiuscolo, indica il gruppo principale (il
+  sottogruppo scrivibile con lo stesso nome) per leggere e inviare, senza chiedere
+  "quale dei due". La bacheca solo se si chiede "bacheca di …"; gli altri sottogruppi
+  con il loro nome, mostrati come "Mercatino … (comunità …)".
+- Mai più letto l'elenco dei partecipanti dei gruppi (non serve: i messaggi dicono
+  già chi scrive); tolto il conteggio dal log e la misura prima/dopo della 0.4.11.
+- Elenco nel log all'avvio organizzato per comunità: gruppo principale con l'id da
+  mettere in allowed_recipients, poi bacheca e sottogruppi.
+
 ## 0.4.11
 
 - Le letture normali dell'elenco chat (fatte a ogni lettura e invio, anche per i contatti
