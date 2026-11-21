@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.11
+
+- Le letture normali dell'elenco chat (fatte a ogni lettura e invio, anche per i contatti
+  consentiti) non toccano più i dati dei gruppi: prima, per contare i partecipanti, si
+  accedeva all'elenco dei membri di ogni gruppo, che WhatsApp Web può dover caricare
+  (migliaia di contatti con i gruppi grandi). I dati dei gruppi servono solo all'elenco
+  nel log all'avvio.
+- Nel log all'avvio: contatti in WhatsApp Web prima e dopo l'elenco dei gruppi, per
+  misurare quanto pesa leggerli.
+
 ## 0.4.10
 
 - Niente più doppi invii. Una conferma vale per un solo invio: se Grok

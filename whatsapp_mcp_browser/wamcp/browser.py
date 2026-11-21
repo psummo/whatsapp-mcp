@@ -368,13 +368,15 @@ UNREAD_JS = "async ([perChat]) => {" + _HELPERS_JS + r"""
 """
 
 # Elenco delle chat (dalla più recente), senza aprirle.
-CHATS_JS = "async () => {" + _HELPERS_JS + r"""
+# withGroups=false (letture normali): niente dati dei gruppi, per non far caricare a
+# WhatsApp Web l'elenco dei partecipanti di ogni gruppo solo per contarli.
+CHATS_JS = "async (withGroups) => {" + _HELPERS_JS + r"""
   return C.Chat.getModelsArray().map(ch => ({
     id: chatIdOf(ch), name: ch.name || ch.formattedTitle || '',
     t: ch.t || 0, unread: ch.unreadCount || 0, archive: !!ch.archive,
     // Persona salvata nella rubrica del telefono (non basta aver ricevuto un messaggio).
     known: !!(ch.contact && (ch.contact.isMyContact || ch.contact.isAddressBookContact)),
-    g: (() => {
+    g: !withGroups ? null : (() => {
       const gm = ch.groupMetadata;
       if (!gm) return null;
       let n = 0;
@@ -707,7 +709,12 @@ class BrowserWhatsApp:
         """Scrive nel log i gruppi (nome e id) e i contatti consentiti in automatico."""
         try:
             await page.wait_for_timeout(8000)  # lascia caricare la lista chat
-            raw = await page.evaluate(CHATS_JS)
+            before = await page.evaluate(PAGE_COUNTS_JS)
+            raw = await page.evaluate(CHATS_JS, True)
+            await page.wait_for_timeout(10000)  # un eventuale caricamento dei partecipanti è asincrono
+            after = await page.evaluate(PAGE_COUNTS_JS)
+            log.info("Contatti in WhatsApp Web prima/dopo l'elenco dei gruppi: %s -> %s",
+                     (before or {}).get("contatti"), (after or {}).get("contatti"))
             log.info(describe_chats(self.cfg, raw))
         except Exception as e:  # noqa: BLE001
             log.warning("Elenco chat non riuscito: %s", e)
@@ -826,7 +833,7 @@ class BrowserWhatsApp:
     def chats(self) -> list[dict]:
         """Tutte le chat, dalla più recente: jid, name, is_group, last_ts, unread."""
         out = []
-        for c in self._run_js(CHATS_JS) or []:
+        for c in self._run_js(CHATS_JS, False) or []:
             cid = str(c.get("id", ""))
             if not cid or cid.startswith("status@") or cid.endswith("@newsletter"):
                 continue
