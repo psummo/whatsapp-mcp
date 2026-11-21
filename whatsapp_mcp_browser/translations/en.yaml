@@ -17,6 +17,9 @@ configuration:
   light_browser:
     name: Browser alleggerito
     description: Chromium senza immagini e in modalità a basse risorse (meno RAM).
+  browser_idle_minutes:
+    name: Chiudi WhatsApp Web dopo (minuti)
+    description: Chiude Chromium dopo N minuti senza richieste per liberare RAM (circa 600 MB); l'account resta collegato e WhatsApp Web si riapre da solo alla richiesta successiva (circa un minuto di attesa). 0 = sempre aperto.
   voice_transcription:
     name: Trascrivi i vocali
     description: Trascrive i messaggi vocali in locale con whisper.cpp, quando l'assistente li legge. Il modello viene scaricato al primo uso.

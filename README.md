@@ -99,6 +99,7 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
 | `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; i gruppi no) |
 | `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse |
+| `BROWSER_IDLE_MINUTES` / `browser_idle_minutes` | `0` | Solo browser: chiude Chromium dopo N minuti senza richieste (l'account resta collegato, si riapre alla richiesta successiva); 0 = mai |
 | `VOICE_TRANSCRIPTION` / `voice_transcription` | `false` | Solo browser: trascrive i vocali in locale con whisper.cpp |
 | `WHISPER_MODEL` / `whisper_model` | `base` | Modello di trascrizione, da `tiny` a `large-v3` (anche compressi q5/q8) |
 | `WHISPER_THREADS` / `whisper_threads` | `4` | Core usati durante una trascrizione |

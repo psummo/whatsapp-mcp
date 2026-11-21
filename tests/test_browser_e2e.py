@@ -228,3 +228,35 @@ def test_read_live_and_send_with_fake_whatsapp_web(tmp_path, fake_playwright):
     with pytest.raises(RuntimeError, match="gruppo non trovato"):
         wa.send("120363@g.us", "x")
     assert not cfg.messages_db.exists()  # nessun archivio
+
+
+def chromium_processes() -> int:
+    from wamcp.memstats import process_memory
+    return sum(g["processi"] for g in process_memory() if g["nome"].startswith("Chromium"))
+
+
+def test_idle_close_and_reopen(tmp_path, fake_playwright):
+    cfg = Config(data_dir=tmp_path, browser_idle_minutes=1)
+    wa = browser_mod.BrowserWhatsApp(cfg)
+    wa.start()
+    assert wait_for(lambda: wa._ready), "pagina non pronta"
+    assert wa.chats(), "lettura prima della chiusura"
+    n_awake = chromium_processes()
+    wa._last_use = time.time() - 120  # come se fossero passati 2 minuti senza richieste
+    assert wait_for(lambda: wa._asleep), "WhatsApp Web non chiuso per inattività"
+    assert wa.status() == {"connected": True, "logged_out": False, "asleep": True}
+    report = wa.memory_report()
+    assert "chiuso per inattività" in report
+    assert wait_for(lambda: chromium_processes() < n_awake - 2), "Chromium ancora vivo"
+    with pytest.raises(RuntimeError, match="chiuso per inattività"):
+        wa.screenshot()
+    t0 = time.time()
+    chats = {c["jid"]: c for c in wa.chats()}  # riapre da solo e risponde
+    assert chats["393331112222@s.whatsapp.net"]["name"] == "Mario Rossi"
+    assert not wa._asleep and wa._ready
+    print(f"\nriapertura + lettura: {time.time() - t0:.1f} s")
+    wa.send("393331112222@s.whatsapp.net", "Dopo la riapertura")
+
+
+def test_idle_close_disabled_by_default(tmp_path):
+    assert Config(data_dir=tmp_path).browser_idle_minutes == 0

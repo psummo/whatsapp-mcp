@@ -18,6 +18,7 @@ _ENV = {
     "allowed_recipients": "ALLOWED_RECIPIENTS",
     "auto_allow_recent": "AUTO_ALLOW_RECENT",
     "light_browser": "LIGHT_BROWSER",
+    "browser_idle_minutes": "BROWSER_IDLE_MINUTES",
     "voice_transcription": "VOICE_TRANSCRIPTION",
     "whisper_model": "WHISPER_MODEL",
     "whisper_threads": "WHISPER_THREADS",
@@ -60,6 +61,7 @@ class Config:
     auto_allow_recent: int = 10  # ultime N chat singole con contatti in rubrica; 0 = spento
     max_sends_per_hour: int = 5
     light_browser: bool = True  # Chromium alleggerito (niente immagini, meno memoria)
+    browser_idle_minutes: int = 0  # chiude WhatsApp Web dopo N minuti senza richieste; 0 = mai
     # Trascrizione locale dei vocali con whisper.cpp (solo motore browser)
     voice_transcription: bool = False
     whisper_model: str = "base"
@@ -125,6 +127,7 @@ def load_config(env: dict[str, str] | None = None, options_file: Path = HA_OPTIO
         ),
         auto_allow_recent=_to_int(raw.get("auto_allow_recent"), d.auto_allow_recent, 0, 50),
         light_browser=_to_bool(raw.get("light_browser", d.light_browser)),
+        browser_idle_minutes=_to_int(raw.get("browser_idle_minutes"), d.browser_idle_minutes, 0, 1440),
         voice_transcription=_to_bool(raw.get("voice_transcription", d.voice_transcription)),
         whisper_model=str(raw.get("whisper_model") or d.whisper_model).strip().lower(),
         whisper_threads=_to_int(raw.get("whisper_threads"), d.whisper_threads, 1, 32),

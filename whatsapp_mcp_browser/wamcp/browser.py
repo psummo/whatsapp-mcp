@@ -18,6 +18,7 @@ motore è più fragile e pesante (~400-700 MB di RAM) di quello neonize.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import threading
@@ -455,6 +456,13 @@ class BrowserWhatsApp:
         self._ready = False
         self._overview_done = False
         self._send_lock: asyncio.Lock | None = None
+        # Chiusura di WhatsApp Web a riposo (browser_idle_minutes): l'account resta collegato.
+        self._last_use = time.time()
+        self._busy = 0  # richieste in corso
+        self._busy_lock = threading.Lock()
+        self._asleep = False  # Chromium chiuso per inattività
+        self._waking = False  # riapertura in corso
+        self._wake = threading.Event()
         self.transcriber: Transcriber | None = None
         self.transcriber_available = True  # il motore browser sa scaricare i vocali
         if cfg.voice_transcription:
@@ -475,7 +483,16 @@ class BrowserWhatsApp:
                 self._loop.run_until_complete(self._main())
             except Exception:
                 log.exception("Browser terminato, riavvio tra 30 secondi")
+                self._asleep = False
             self._ready = False
+            if self._asleep:  # chiuso per inattività: aspetta la prossima richiesta
+                self._wake.wait()
+                self._wake.clear()
+                self._waking = True
+                self._asleep = False
+                log.info("Riapro WhatsApp Web per una richiesta")
+                continue
+            self._waking = False
             time.sleep(30)
 
     async def _main(self) -> None:
@@ -501,6 +518,8 @@ class BrowserWhatsApp:
             await page.goto(WA_URL, wait_until="domcontentloaded")
             log.info("WhatsApp Web aperto, in attesa di collegamento...")
             await self._watch(page)
+            self._page = None
+            await ctx.close()  # chiusura ordinata: il profilo (sessione) resta su disco
 
     async def _watch(self, page) -> None:
         """Gestisce l'abbinamento e controlla che la pagina resti viva."""
@@ -519,7 +538,11 @@ class BrowserWhatsApp:
                 ready = False
             if ready != self._ready:
                 self._ready = ready
+                if ready:
+                    self._waking = False
                 log.info("Connesso a WhatsApp Web" if ready else "WhatsApp Web non pronto")
+            if ready and await self._idle_close():
+                return
                 if ready and not self._overview_done:
                     self._overview_done = True
                     asyncio.create_task(self._log_overview(page))
@@ -532,6 +555,49 @@ class BrowserWhatsApp:
                 if not last_qr and not code_shown and time.time() - opened > 30:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _idle_close(self) -> bool:
+        """Vero (e WhatsApp Web va chiuso) dopo browser_idle_minutes senza richieste."""
+        idle = self.cfg.browser_idle_minutes * 60
+        if not idle or self._busy or time.time() - self._last_use < idle:
+            return False
+        assert self._send_lock is not None
+        async with self._send_lock:  # nessuna lettura o invio a metà
+            if self._busy or time.time() - self._last_use < idle:
+                return False
+            self._asleep = True
+            self._ready = False
+        log.info("Chiudo WhatsApp Web dopo %d minuti senza richieste per liberare RAM "
+                 "(l'account resta collegato, si riapre alla prossima richiesta)",
+                 self.cfg.browser_idle_minutes)
+        return True
+
+    def _wait_open(self, timeout: float = 150) -> None:
+        """Se WhatsApp Web è chiuso per inattività lo riapre e aspetta che sia pronto."""
+        if self._ready or not (self._asleep or self._waking):
+            return
+        self._wake.set()
+        start = time.time()
+        while not self._ready and time.time() - start < timeout:
+            time.sleep(0.5)
+        if self._ready:
+            log.info("WhatsApp Web riaperto in %.0f s", time.time() - start)
+        else:
+            log.warning("WhatsApp Web non pronto dopo %.0f s dalla riapertura", timeout)
+
+    @contextlib.contextmanager
+    def _in_use(self):
+        """Segna una richiesta in corso (niente chiusura per inattività) e riapre se serve."""
+        with self._busy_lock:
+            self._busy += 1
+        self._last_use = time.time()
+        try:
+            self._wait_open()
+            yield
+        finally:
+            self._last_use = time.time()
+            with self._busy_lock:
+                self._busy -= 1
 
     async def _close_extra_page(self, extra) -> None:
         """Chiude le schede aperte da WhatsApp Web (link, popup): ognuna costa un renderer."""
@@ -593,6 +659,9 @@ class BrowserWhatsApp:
 
     def memory_report(self) -> str:
         """Rapporto sulla memoria, per la pagina dell'interfaccia web."""
+        if self._asleep:
+            return (format_report(process_memory(), {})
+                    + "\n  WhatsApp Web chiuso per inattività: si riapre alla prossima richiesta")
         if self._loop is None:
             return format_report(process_memory(), {})
         coro = self._memory_text(getattr(self, "_page", None))
@@ -707,15 +776,16 @@ class BrowserWhatsApp:
         }
 
     def _run_js(self, js: str, arg=None, timeout: float = 90):
-        if not self._ready or self._loop is None:
-            raise RuntimeError("non connesso a WhatsApp Web")
+        with self._in_use():
+            if not self._ready or self._loop is None:
+                raise RuntimeError("non connesso a WhatsApp Web")
 
-        async def go():
-            assert self._send_lock is not None
-            async with self._send_lock:  # non leggere mentre una pagina di invio si sta caricando
-                return await self._page.evaluate(js, arg)
+            async def go():
+                assert self._send_lock is not None
+                async with self._send_lock:  # non leggere mentre una pagina di invio si sta caricando
+                    return await self._page.evaluate(js, arg)
 
-        return asyncio.run_coroutine_threadsafe(go(), self._loop).result(timeout=timeout)
+            return asyncio.run_coroutine_threadsafe(go(), self._loop).result(timeout=timeout)
 
     def chats(self) -> list[dict]:
         """Tutte le chat, dalla più recente: jid, name, is_group, last_ts, unread."""
@@ -751,6 +821,10 @@ class BrowserWhatsApp:
     def fetch_audio(self, chat_jid: str, key: str) -> tuple[bytes, str]:
         """Audio di un vocale per la trascrizione: apre la chat e preme play come una persona
         (il vocale risulta ascoltato). Se non riesce, ripiega sul download interno."""
+        with self._in_use():
+            return self._fetch_audio(chat_jid, key)
+
+    def _fetch_audio(self, chat_jid: str, key: str) -> tuple[bytes, str]:
         import base64
 
         if self._loop is None or not self._ready:
@@ -798,10 +872,13 @@ class BrowserWhatsApp:
     # ---------------------------------------------------------------- invio
 
     def status(self) -> dict:
-        return {"connected": self._ready, "logged_out": False}
+        return {"connected": self._ready or self._asleep or self._waking, "logged_out": False,
+                "asleep": self._asleep}
 
     def screenshot(self) -> bytes:
         """Screenshot (JPEG) di quello che Chromium sta mostrando adesso."""
+        if self._asleep:
+            raise RuntimeError("WhatsApp Web chiuso per inattività: si riapre alla prossima richiesta")
         page = getattr(self, "_page", None)
         if self._loop is None or page is None:
             raise RuntimeError("Chromium non ancora avviato")
@@ -809,6 +886,10 @@ class BrowserWhatsApp:
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=30)
 
     def send(self, to_jid: str, text: str) -> str:
+        with self._in_use():
+            return self._send(to_jid, text)
+
+    def _send(self, to_jid: str, text: str) -> str:
         if self._loop is None or not self._ready:
             raise RuntimeError("non connesso a WhatsApp Web")
         if not (to_jid.endswith("@g.us") or to_jid.endswith("@s.whatsapp.net")):

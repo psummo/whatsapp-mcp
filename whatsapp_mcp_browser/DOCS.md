@@ -90,6 +90,7 @@ chiede), `listen_voice` (seguito dei vocali trascritti), `prepare_message` +
 | `allowed_recipients` | `[]` | Numeri (`39333…`) o gruppi (`…@g.us`) |
 | `auto_allow_recent` | `10` | Ultime N chat con persone in rubrica, consentite in automatico (0 = spento) |
 | `light_browser` | `true` | Chromium alleggerito: niente immagini e modalità a basse risorse (meno RAM). Disattivalo se il QR non compare o WhatsApp Web si comporta male |
+| `browser_idle_minutes` | `0` | Chiude Chromium dopo N minuti senza richieste per liberare RAM (circa 600 MB). L'account resta collegato; alla richiesta successiva WhatsApp Web si riapre da solo (circa un minuto di attesa). `0` = sempre aperto |
 | `max_sends_per_hour` | `5` | Limite di invii |
 | `voice_transcription` | `false` | Trascrive i messaggi vocali in locale con whisper.cpp (vedi sotto) |
 | `whisper_model` | `base` | Modello di trascrizione: più grande = più preciso ma più lento e più RAM |

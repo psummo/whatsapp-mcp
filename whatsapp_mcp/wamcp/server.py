@@ -508,6 +508,9 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
     def whatsapp_status() -> str:
         """Stato del collegamento a WhatsApp."""
         st = sender.status()
+        if st.get("asleep"):
+            return ("Connesso a WhatsApp (WhatsApp Web chiuso per risparmiare memoria: "
+                    "si riapre da solo alla prossima lettura o invio, circa un minuto).")
         if st.get("connected"):
             return "Connesso a WhatsApp."
         if st.get("logged_out"):

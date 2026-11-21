@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.8
+
+- Nuova opzione `browser_idle_minutes` (0 = mai, come prima): dopo N minuti senza richieste
+  chiude Chromium e il driver Playwright per liberare RAM (circa 600 MB sul Raspberry).
+  L'account resta collegato (il profilo resta su disco); alla prima lettura o invio
+  WhatsApp Web si riapre da solo e la richiesta attende che sia pronto (circa un minuto).
+  Nessuna chiusura durante una lettura, un invio o il download di un vocale.
+- `whatsapp_status` dice se WhatsApp Web è chiuso per inattività; l'interfaccia web lo
+  mostra nel rapporto memoria e nella pagina dello schermo.
+
 ## 0.4.7
 
 - Tolto `--in-process-gpu`: sul Raspberry il processo principale di Chromium cresceva
