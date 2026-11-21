@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.9
+
+- Pulizia della memoria di Chromium: 2 minuti dopo il collegamento (finito il caricamento
+  iniziale) e poi ogni 10 minuti, garbage collection di V8 e segnale di "memoria critica"
+  che fa svuotare a Chromium le sue cache. Le prime tre pulizie scrivono nel log la memoria
+  delle pagine prima e dopo.
+- V8 con `--optimize-for-size` e generazione giovane più piccola (`--max-semi-space-size=2`).
+- Finestra di Chromium 1024×720 invece di 1280×900: meno memoria per disegnare la pagina
+  (anche gli screenshot dell'interfaccia web sono più piccoli).
+
 ## 0.4.8
 
 - Nuova opzione `browser_idle_minutes` (0 = mai, come prima): dopo N minuti senza richieste

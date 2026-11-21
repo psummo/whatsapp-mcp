@@ -260,3 +260,13 @@ def test_idle_close_and_reopen(tmp_path, fake_playwright):
 
 def test_idle_close_disabled_by_default(tmp_path):
     assert Config(data_dir=tmp_path).browser_idle_minutes == 0
+
+
+def test_memory_relief(tmp_path, fake_playwright, monkeypatch, caplog):
+    import logging
+    monkeypatch.setattr(browser_mod, "RELIEF_FIRST", 1)
+    caplog.set_level(logging.INFO, logger="wamcp.browser")
+    wa = browser_mod.BrowserWhatsApp(Config(data_dir=tmp_path))
+    wa.start()
+    assert wait_for(lambda: "Pulizia memoria di Chromium" in caplog.text, 40), "pulizia non eseguita"
+    assert wa.chats(), "WhatsApp Web funziona dopo la pulizia"

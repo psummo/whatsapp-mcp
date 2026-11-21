@@ -42,7 +42,8 @@ CHROMIUM_ARGS = [
     "--disable-gpu",
     "--disable-extensions",
     "--no-first-run",
-    "--js-flags=--max-old-space-size=256",
+    # V8: meno memoria a scapito di un po' di velocità (generazione giovane piccola).
+    "--js-flags=--max-old-space-size=256 --optimize-for-size --max-semi-space-size=2",
 ]
 # Opzioni extra che riducono memoria e lavoro di Chromium (option light_browser).
 LIGHT_ARGS = [
@@ -69,6 +70,11 @@ LIGHT_ARGS = [
 ]
 MEM_LOG_FIRST = 600  # primo rapporto sulla memoria 10 minuti dopo l'avvio
 MEM_LOG_EVERY = 1800  # poi ogni 30 minuti
+# Pulizia della memoria (GC + "memoria critica" a Chromium, che svuota le sue cache):
+# la prima dopo il caricamento iniziale, poi periodica.
+RELIEF_FIRST = 120
+RELIEF_EVERY = 600
+VIEWPORT = {"width": 1024, "height": 720}  # finestra più piccola = meno memoria per il disegno
 POLL_SECONDS = 4
 
 # Vero quando WhatsApp Web ha effettuato l'accesso (non solo caricato la pagina).
@@ -507,7 +513,7 @@ class BrowserWhatsApp:
                 headless=True,
                 user_agent=USER_AGENT,
                 locale="en-US",
-                viewport={"width": 1280, "height": 900},
+                viewport=VIEWPORT,
                 args=CHROMIUM_ARGS + (LIGHT_ARGS if self.cfg.light_browser else []),
             )
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
@@ -528,6 +534,8 @@ class BrowserWhatsApp:
         attempts = 0
         opened = time.time()
         next_mem = time.time() + MEM_LOG_FIRST
+        next_relief = 0.0  # fissata quando WhatsApp Web è pronto
+        reliefs = 0
         while True:
             if time.time() >= next_mem:  # rapporto periodico sulla memoria
                 next_mem = time.time() + MEM_LOG_EVERY
@@ -541,6 +549,12 @@ class BrowserWhatsApp:
                 if ready:
                     self._waking = False
                 log.info("Connesso a WhatsApp Web" if ready else "WhatsApp Web non pronto")
+            if ready and not next_relief:
+                next_relief = time.time() + RELIEF_FIRST
+            if ready and next_relief and time.time() >= next_relief:
+                next_relief = time.time() + RELIEF_EVERY
+                reliefs += 1
+                await self._relieve_memory(page, verbose=reliefs <= 3)
             if ready and await self._idle_close():
                 return
                 if ready and not self._overview_done:
@@ -555,6 +569,26 @@ class BrowserWhatsApp:
                 if not last_qr and not code_shown and time.time() - opened > 30:
                     await self._debug_shot(page)
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _relieve_memory(self, page, verbose: bool = False) -> None:
+        """Fa liberare memoria a Chromium: garbage collection di V8 e segnale di memoria
+        critica (svuota cache di immagini, font, codice compilato poco usato, ecc.)."""
+        def renderer_mb() -> int:
+            return sum(g["pss_mb"] for g in process_memory() if "renderer" in g["nome"])
+        try:
+            before = await asyncio.to_thread(renderer_mb) if verbose else 0
+            cdp = await page.context.new_cdp_session(page)
+            try:
+                await cdp.send("HeapProfiler.collectGarbage")
+                await cdp.send("Memory.simulatePressureNotification", {"level": "critical"})
+            finally:
+                await cdp.detach()
+            if verbose:
+                await asyncio.sleep(3)
+                after = await asyncio.to_thread(renderer_mb)
+                log.info("Pulizia memoria di Chromium: pagine %d MB -> %d MB", before, after)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Pulizia memoria non riuscita: %s", e)
 
     async def _idle_close(self) -> bool:
         """Vero (e WhatsApp Web va chiuso) dopo browser_idle_minutes senza richieste."""

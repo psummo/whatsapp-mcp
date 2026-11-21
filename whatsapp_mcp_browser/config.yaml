@@ -1,5 +1,5 @@
 name: WhatsApp MCP (browser)
-version: "0.4.8"
+version: "0.4.9"
 slug: whatsapp_mcp_browser
 description: Come WhatsApp MCP ma usa WhatsApp Web in Chromium (Playwright). Più pesante, ~400-700 MB di RAM
 url: https://github.com/psummo/whatsapp-mcp
