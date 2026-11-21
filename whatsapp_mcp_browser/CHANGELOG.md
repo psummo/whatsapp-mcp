@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.10
+
+- Niente più doppi invii. Una conferma vale per un solo invio: se Grok
+  richiama `confirm_send` su una bozza già usata, la risposta dice chiaramente
+  "GIÀ INVIATA alle HH:MM" (prima diceva "inesistente o scaduta" e Grok ne
+  preparava un'altra da solo). Viene bloccata anche una seconda conferma mentre
+  il primo invio è ancora in corso.
+- Doppioni bloccati: lo stesso testo alla stessa chat entro 15 minuti non viene
+  né preparato né inviato. Per rimandarlo davvero serve `prepare_message` con
+  `ripeti=true`, solo su richiesta esplicita dell'utente.
+- Nuovo strumento `sent_status(draft_id)`: dice se una bozza è da inviare, in
+  invio o già inviata, così Grok controlla invece di riprovare quando non riceve
+  la risposta.
+- Risposta più rapida all'invio: l'attesa della spunta di WhatsApp scende da 20
+  a 5 secondi (prima un invio durava circa 25 secondi e Grok smetteva di
+  aspettare). Se la spunta non è ancora arrivata la risposta dice che il
+  messaggio è partito ed è in consegna.
+- Nel log l'invio riporta anche il draft_id e le conferme rifiutate.
+
 ## 0.4.9
 
 - Pulizia della memoria di Chromium: 2 minuti dopo il collegamento (finito il caricamento

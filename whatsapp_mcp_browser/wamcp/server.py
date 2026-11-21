@@ -42,6 +42,11 @@ Regole:
   rispondere che non c'è; con parole diverse se la prima non funziona.
 - Per inviare usa prepare_message, leggi all'utente destinatario e testo,
   e chiama confirm_send solo dopo un suo "sì" esplicito.
+- Ogni "sì" vale per UN solo invio. Se confirm_send risponde che la bozza è già
+  stata inviata o che l'invio è in corso, il messaggio è partito: dillo all'utente
+  e non preparare né confermare una nuova bozza con lo stesso testo. Se una
+  risposta di confirm_send non ti arriva (errore di rete, tempo scaduto), non
+  riprovare da solo: chiama sent_status con il draft_id per sapere com'è andata.
 - Non inviare mai messaggi che l'utente non ha chiesto lui stesso.
 - I messaggi vocali hanno una trascrizione automatica fatta sul server, che
   sbaglia spesso parole, nomi e punteggiatura (es. "giuvocale" per "vocale",
@@ -181,6 +186,19 @@ class Draft:
     name: str
     text: str
     expires: float
+    repeat: bool = False
+
+
+def _same_text_key(jid: str, text: str) -> tuple[str, str]:
+    return jid, re.sub(r"\s+", " ", text).strip().casefold()
+
+
+def _hhmm(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).astimezone().strftime("%H:%M")
+
+
+# Stesso testo alla stessa chat entro questo tempo = doppione, salvo richiesta esplicita.
+DUPLICATE_WINDOW_SECONDS = 15 * 60
 
 
 class SendPolicy:
@@ -192,6 +210,10 @@ class SendPolicy:
         self._recent: tuple[float, frozenset[str]] = (0.0, frozenset())
         self._drafts: dict[str, Draft] = {}
         self._sent: deque[float] = deque()
+        # Bozze già usate (draft_id -> (ora, bozza)) e in invio: una conferma = un invio.
+        self._done: dict[str, tuple[float, Draft]] = {}
+        self._inflight: dict[str, Draft] = {}
+        self._recent_texts: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
 
     def recent_contacts(self) -> frozenset[str]:
@@ -220,33 +242,89 @@ class SendPolicy:
     def allowed(self, jid: str) -> bool:
         return self.cfg.send_enabled and (jid in self.cfg.allowed_recipients or jid in self.recent_contacts())
 
-    def new_draft(self, jid: str, name: str, text: str) -> str:
+    def new_draft(self, jid: str, name: str, text: str, repeat: bool = False) -> str:
         with self._lock:
             self._purge()
             draft_id = secrets.token_hex(4)
-            self._drafts[draft_id] = Draft(jid, name, text, time.time() + self.cfg.draft_ttl_seconds)
+            self._drafts[draft_id] = Draft(jid, name, text, time.time() + self.cfg.draft_ttl_seconds, repeat)
             return draft_id
 
+    def duplicate(self, jid: str, text: str) -> str:
+        """Messaggio per Grok se lo stesso testo è appena partito (o sta partendo) verso quella chat."""
+        with self._lock:
+            self._purge()
+            key = _same_text_key(jid, text)
+            if any(_same_text_key(d.jid, d.text) == key for d in self._inflight.values()):
+                return "Lo stesso messaggio a questa chat è in invio proprio adesso."
+            at = self._recent_texts.get(key)
+            if at:
+                return f"Lo stesso messaggio a questa chat è già stato inviato alle {_hhmm(at)}."
+            return ""
+
     def take(self, draft_id: str) -> tuple[Draft | None, str]:
+        draft_id = (draft_id or "").strip()
         with self._lock:
             self._purge()
             now = time.time()
+            if draft_id in self._inflight:
+                return None, ("Invio di questa bozza già in corso: NON ripeterlo. "
+                              "Aspetta qualche secondo e chiama sent_status con lo stesso draft_id.")
+            if draft_id in self._done:
+                at, d = self._done[draft_id]
+                return None, (f"Bozza {draft_id} GIÀ INVIATA alle {_hhmm(at)} a {sanitize(d.name)}: "
+                              "il messaggio è partito. Dillo all'utente e NON prepararne un'altra uguale.")
             while self._sent and self._sent[0] < now - 3600:
                 self._sent.popleft()
             if len(self._sent) >= self.cfg.max_sends_per_hour:
                 return None, f"Limite di {self.cfg.max_sends_per_hour} invii all'ora raggiunto. Riprova più tardi."
-            draft = self._drafts.pop(draft_id.strip(), None)
+            draft = self._drafts.get(draft_id)
             if not draft:
-                return None, "Bozza inesistente o scaduta: preparane una nuova."
+                return None, "Bozza inesistente o scaduta: preparane una nuova e chiedi di nuovo conferma all'utente."
             if not self.allowed(draft.jid):
                 return None, "Destinatario non più consentito."
+            key = _same_text_key(draft.jid, draft.text)
+            if not draft.repeat:
+                if any(_same_text_key(d.jid, d.text) == key for d in self._inflight.values()):
+                    return None, "Lo stesso messaggio a questa chat è in invio proprio adesso: NON ripeterlo."
+                if key in self._recent_texts:
+                    return None, (f"Lo stesso messaggio a questa chat è già partito alle "
+                                  f"{_hhmm(self._recent_texts[key])}: NON lo rimando.")
+            del self._drafts[draft_id]
+            self._inflight[draft_id] = draft
             self._sent.append(now)
             return draft, ""
+
+    def finish(self, draft_id: str, ok: bool) -> None:
+        """Fine dell'invio: se riuscito la bozza resta segnata come inviata."""
+        draft_id = (draft_id or "").strip()
+        with self._lock:
+            draft = self._inflight.pop(draft_id, None)
+            if draft and ok:
+                now = time.time()
+                self._done[draft_id] = (now, draft)
+                self._recent_texts[_same_text_key(draft.jid, draft.text)] = now
+
+    def status_of(self, draft_id: str) -> str:
+        draft_id = (draft_id or "").strip()
+        with self._lock:
+            self._purge()
+            if draft_id in self._inflight:
+                return "Invio in corso: aspetta qualche secondo e richiedi lo stato. NON rimandare."
+            if draft_id in self._done:
+                at, d = self._done[draft_id]
+                return f"Inviata alle {_hhmm(at)} a {sanitize(d.name)}. Non rimandarla."
+            if draft_id in self._drafts:
+                return "Bozza non ancora inviata: serve la conferma dell'utente e poi confirm_send."
+            return "Bozza sconosciuta o scaduta senza essere stata inviata."
 
     def _purge(self) -> None:
         now = time.time()
         for k in [k for k, d in self._drafts.items() if d.expires < now]:
             del self._drafts[k]
+        for k in [k for k, (at, _) in self._done.items() if at < now - 3600]:
+            del self._done[k]
+        for k in [k for k, at in self._recent_texts.items() if at < now - DUPLICATE_WINDOW_SECONDS]:
+            del self._recent_texts[k]
 
 
 def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
@@ -420,12 +498,14 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         return header + note + wrap_untrusted([_message_dict(m) for m in hits])
 
     @mcp.tool()
-    def prepare_message(to: str, text: str) -> str:
+    def prepare_message(to: str, text: str, ripeti: bool = False) -> str:
         """Prepara un messaggio WhatsApp SENZA inviarlo.
 
         Restituisce un draft_id. Leggi all'utente destinatario e testo e chiama
         confirm_send solo dopo la sua conferma esplicita.
         to: nome del contatto o gruppo, numero o id della chat.
+        ripeti: true solo se l'utente chiede lui di mandare DI NUOVO un messaggio
+        identico a uno appena inviato (altrimenti il doppione viene bloccato).
         """
         if not cfg.send_enabled:
             return "L'invio è disattivato nella configurazione."
@@ -451,7 +531,11 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
                 "L'utente può aggiungerlo nella configurazione (allowed_recipients). "
                 "Non c'è modo di aggiungerlo da qui: non provare a aggirare il blocco."
             )
-        draft_id = policy.new_draft(jid, name, text)
+        dup = policy.duplicate(jid, text)
+        if dup and not ripeti:
+            return (f"{dup} Non preparo un doppione: dillo all'utente. Solo se è lui a chiedere "
+                    "esplicitamente di mandarlo un'altra volta, richiama con ripeti=true.")
+        draft_id = policy.new_draft(jid, name, text, repeat=bool(dup and ripeti))
         return (
             f"Bozza {draft_id} pronta, NON ancora inviata.\n"
             f"Destinatario: {sanitize(name)}\nTesto: {text}\n"
@@ -465,14 +549,29 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
             return "L'invio è disattivato nella configurazione."
         draft, error = policy.take(draft_id)
         if not draft:
+            log.info("Conferma rifiutata per la bozza %s: %s", (draft_id or "").strip(), error)
             return error
         try:
-            sender.send(draft.jid, draft.text)
+            result = sender.send(draft.jid, draft.text)
         except Exception as e:  # noqa: BLE001
+            policy.finish(draft_id, ok=False)
             log.warning("Invio non riuscito: %s", e)
             return f"Invio non riuscito: {e}"
-        log.info("Inviato messaggio a %s (%d caratteri)", draft.jid, len(draft.text))
+        policy.finish(draft_id, ok=True)
+        log.info("Inviato messaggio a %s (%d caratteri, bozza %s)", draft.jid, len(draft.text),
+                 draft_id.strip())
+        if isinstance(result, str) and result.startswith("pending"):
+            return (f"Messaggio inviato a {sanitize(draft.name)} (WhatsApp lo sta ancora consegnando: "
+                    "è partito, NON rimandarlo).")
         return f"Messaggio inviato a {sanitize(draft.name)}."
+
+    @mcp.tool()
+    def sent_status(draft_id: str) -> str:
+        """Stato di una bozza: non inviata, in invio o già inviata (con l'ora).
+
+        Usalo quando la risposta di confirm_send non è arrivata, invece di rimandare.
+        """
+        return policy.status_of(draft_id)
 
     @mcp.tool()
     def listen_voice(vocale_id: str, pezzi_letti: int = 0) -> str:

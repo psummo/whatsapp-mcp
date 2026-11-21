@@ -78,7 +78,7 @@ dopo l'avvio e poi ogni 30 minuti.
 Strumenti: `unread_messages`, `list_chats`, `list_messages`,
 `search_messages` (una chat alla volta; se non la dici, l'assistente la
 chiede), `listen_voice` (seguito dei vocali trascritti), `prepare_message` +
-`confirm_send`, `whatsapp_status`.
+`confirm_send` (+ `sent_status`), `whatsapp_status`.
 
 ## Opzioni
 

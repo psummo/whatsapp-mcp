@@ -300,6 +300,8 @@ CAPTURE_AUDIO_JS = r"""async () => {
 DIALOG_SEL = "[role='dialog'][aria-modal='true']"
 
 # Aspetta che il messaggio appena scritto risulti inviato (spunta), fino a `ms` millisecondi.
+SENT_ACK_WAIT_MS = 5000
+
 SENT_JS = "async ([jid, text, ms]) => { try {" + _HELPERS_JS + r"""
   const chat = findChat(jid);
   if (!chat) return { found: false, ack: -1 };
@@ -953,9 +955,13 @@ class BrowserWhatsApp:
                     " return !!b && !b.innerText.trim(); }", timeout=8000)
             except Exception:  # noqa: BLE001
                 raise RuntimeError("il messaggio sembra non essere partito") from None
-            st = await page.evaluate(SENT_JS, [jid, text, 20000]) or {}
+            # Attesa breve della spunta: con 20 s Grok smetteva di aspettare la risposta,
+            # credeva l'invio fallito e ne faceva un secondo. La casella vuota basta a dire
+            # che il messaggio è partito; la consegna finisce da sola.
+            st = await page.evaluate(SENT_JS, [jid, text, SENT_ACK_WAIT_MS]) or {}
             if st.get("found") and st.get("ack", -1) < 1 and st.get("ack", -1) != -1:
-                log.warning("Messaggio scritto ma non ancora confermato da WhatsApp")
+                log.info("Messaggio partito, WhatsApp lo sta ancora consegnando (orologio)")
+                return f"pending-{time.time_ns()}"
             return f"browser-{time.time_ns()}"
 
     async def _open_chat_ui(self, page, jid: str, name: str) -> bool:

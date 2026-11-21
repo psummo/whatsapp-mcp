@@ -45,7 +45,9 @@ Regole applicate dal codice, non lasciate all'AI:
   lista, più le ultime N chat con persone *in rubrica* (mai sconosciuti: un
   messaggio malevolo non può rendere consentito il proprio mittente).
 - **Bozza e conferma**: `prepare_message` non invia; `confirm_send` invia
-  una bozza una sola volta, entro 5 minuti.
+  una bozza una sola volta, entro 5 minuti. Lo stesso testo alla stessa chat
+  entro 15 minuti viene bloccato come doppione (salvo `ripeti=true`, su
+  richiesta esplicita), e `sent_status` dice se una bozza è già partita.
 - **Limite di invii** all'ora.
 - **Contenuto non fidato**: i messaggi letti sono racchiusi tra marcatori
   con un id casuale diverso a ogni risposta, e i caratteri `<<<`/`>>>`
@@ -54,7 +56,7 @@ Regole applicate dal codice, non lasciate all'AI:
 Strumenti MCP: `list_chats`, `unread_messages`, `list_messages`,
 `search_messages` (su una chat; se l'utente non dice quale, l'assistente
 la chiede), `listen_voice` (seguito dei vocali trascritti, solo browser),
-`prepare_message`, `confirm_send`, `whatsapp_status`.
+`prepare_message`, `confirm_send`, `sent_status`, `whatsapp_status`.
 
 ## Installazione
 

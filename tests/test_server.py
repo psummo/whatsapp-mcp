@@ -90,7 +90,7 @@ def test_send_rules(env):
     draft = out.split()[1]
     assert sender.sent == []  # preparare non invia
     assert "inviato" in call(client, "confirm_send", {"draft_id": draft})
-    assert "Bozza inesistente" in call(client, "confirm_send", {"draft_id": draft})  # una sola volta
+    assert "GIÀ INVIATA" in call(client, "confirm_send", {"draft_id": draft})  # una sola volta
     assert sender.sent == [(MARIO, "Arrivo alle 8")]
 
     d2 = call(client, "prepare_message", {"to": "Mario Rossi", "text": "2"}).split()[1]
@@ -98,6 +98,61 @@ def test_send_rules(env):
     d3 = call(client, "prepare_message", {"to": "Mario Rossi", "text": "3"}).split()[1]
     assert "Limite di 2 invii" in call(client, "confirm_send", {"draft_id": d3})
     assert len(sender.sent) == 2
+
+
+def test_no_double_send(env):
+    """Caso reale: Grok non riceve la risposta di confirm_send, riprepara e riconferma da solo."""
+    client, sender = env
+    d1 = call(client, "prepare_message", {"to": "Mario Rossi", "text": "Ci vediamo alle 9"}).split()[1]
+    assert "inviato" in call(client, "confirm_send", {"draft_id": d1})
+    # stessa bozza: dice chiaramente che è già partita
+    out = call(client, "confirm_send", {"draft_id": d1})
+    assert "GIÀ INVIATA" in out
+    assert "Inviata alle" in call(client, "sent_status", {"draft_id": d1})
+    # bozza nuova con lo stesso testo (anche con spazi diversi): bloccata
+    out = call(client, "prepare_message", {"to": "Mario Rossi", "text": "Ci vediamo  alle 9 "})
+    assert "già stato inviato" in out and "ripeti=true" in out
+    assert len(sender.sent) == 1
+    # solo su richiesta esplicita dell'utente
+    d2 = call(client, "prepare_message", {"to": "Mario Rossi", "text": "Ci vediamo alle 9",
+                                          "ripeti": True}).split()[1]
+    assert "inviato" in call(client, "confirm_send", {"draft_id": d2})
+    assert len(sender.sent) == 2
+
+
+def test_two_drafts_same_text_only_one_sent(env):
+    """Due bozze uguali preparate prima dell'invio: la seconda conferma non manda il doppione."""
+    client, sender = env
+    d1 = call(client, "prepare_message", {"to": "Mario Rossi", "text": "Arrivo"}).split()[1]
+    d2 = call(client, "prepare_message", {"to": "Mario Rossi", "text": "Arrivo"}).split()[1]
+    assert "inviato" in call(client, "confirm_send", {"draft_id": d1})
+    assert "già partito" in call(client, "confirm_send", {"draft_id": d2})
+    assert len(sender.sent) == 1
+
+
+def test_inflight_confirm_is_refused(tmp_path):
+    from wamcp.server import SendPolicy
+    pol = SendPolicy(Config(mcp_token=TOKEN, data_dir=tmp_path, allowed_recipients={MARIO}, auto_allow_recent=0))
+    d = pol.new_draft(MARIO, "Mario", "ciao")
+    draft, err = pol.take(d)
+    assert draft and not err
+    assert "in corso" in pol.take(d)[1]  # seconda conferma mentre il primo invio gira
+    assert "in corso" in pol.status_of(d).lower()
+    d2 = pol.new_draft(MARIO, "Mario", "ciao")
+    assert "in invio" in pol.take(d2)[1]
+    pol.finish(d, ok=True)
+    assert "Inviata" in pol.status_of(d)
+
+
+def test_failed_send_can_be_retried(tmp_path):
+    from wamcp.server import SendPolicy
+    pol = SendPolicy(Config(mcp_token=TOKEN, data_dir=tmp_path, allowed_recipients={MARIO}, auto_allow_recent=0))
+    d = pol.new_draft(MARIO, "Mario", "ciao")
+    pol.take(d)
+    pol.finish(d, ok=False)
+    assert pol.duplicate(MARIO, "ciao") == ""
+    d2 = pol.new_draft(MARIO, "Mario", "ciao")
+    assert pol.take(d2)[0] is not None
 
 
 def test_config_from_ha_options(tmp_path):
