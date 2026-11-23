@@ -66,6 +66,19 @@ def test_auth(env):
     assert client.post("/mcp?token=sbagliato", json={}).status_code == 401
 
 
+
+def test_url_token_with_home_assistant_bearer(env):
+    """Grok, dopo l'accesso OAuth a Home Assistant, manda il token di HA nell'intestazione
+    e il nostro nell'URL: deve passare."""
+    client, _ = env
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+    h = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
+         "MCP-Protocol-Version": "2025-06-18", "Authorization": "Bearer token-di-home-assistant"}
+    r = client.post(f"/mcp?token={TOKEN}", headers=h, content=body)
+    assert r.status_code == 200 and "list_chats" in r.text
+    assert client.post("/mcp", headers=h, content=body).status_code == 401
+
+
 def test_read_is_wrapped_and_sanitized(env):
     client, _ = env
     out = call(client, "unread_messages")

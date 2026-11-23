@@ -715,14 +715,18 @@ class TokenAuth:
                 return
             await self._serve_screen(send, path)
             return
-        supplied = b""
+        # Vale il token nell'intestazione OPPURE nell'URL: se il client ha fatto anche
+        # l'accesso a Home Assistant (OAuth, es. Grok dopo il ricollegamento) manda un
+        # "Authorization: Bearer" di HA che non deve far scartare il ?token= dell'URL.
+        candidates = []
         for k, v in scope.get("headers", []):
             if k == b"authorization" and v[:7].lower() == b"bearer ":
-                supplied = v[7:].strip()
-        if not supplied:
-            qs = parse_qs(scope.get("query_string", b"").decode())
-            supplied = (qs.get("token") or [""])[0].encode()
-        if not supplied or not hmac.compare_digest(supplied, self.token):
+                candidates.append(v[7:].strip())
+        qs = parse_qs(scope.get("query_string", b"").decode())
+        candidates += [t.encode() for t in qs.get("token", []) if t]
+        if not any(hmac.compare_digest(c, self.token) for c in candidates):
+            log.warning("Richiesta MCP rifiutata (401): %s", "token sbagliato" if candidates
+                        else "nessun token (manca ?token= nell'URL del connettore?)")
             await self._reply(send, 401, b"unauthorized")
             return
         if self.qr_path is not None and path in ("/qr", "/qr.png"):

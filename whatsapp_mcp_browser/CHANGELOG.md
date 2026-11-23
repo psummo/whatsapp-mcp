@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.14
+
+- Corretto: dopo il ricollegamento Grok fa anche l'accesso a Home Assistant (OAuth) e
+  manda il token di HA in "Authorization: Bearer"; l'add-on guardava solo quello e
+  ignorava il `?token=` dell'URL, quindi rifiutava tutto (nessuno strumento in Grok).
+  Ora basta che uno dei due sia il token dell'add-on.
+- Le richieste rifiutate (401) finiscono nel log con il motivo (token sbagliato o assente).
+
 ## 0.4.13
 
 - La comunità resta solo una mappa: i sottogruppi si chiamano col loro nome
