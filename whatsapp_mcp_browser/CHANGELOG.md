@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.15
+
+- Play dei vocali: dopo lo scorrimento WhatsApp Web ridisegna la riga del messaggio e il
+  segno lasciato per Playwright spariva, quindi il clic andava in timeout e si ripiegava
+  sempre sul download. Ora si aspetta che la chat si fermi, si segna di nuovo il pulsante
+  subito prima del clic e, se non basta, il clic lo fa la pagina stessa.
+
 ## 0.4.14
 
 - Corretto: dopo il ricollegamento Grok fa anche l'accesso a Home Assistant (OAuth) e

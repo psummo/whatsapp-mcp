@@ -270,3 +270,17 @@ def test_memory_relief(tmp_path, fake_playwright, monkeypatch, caplog):
     wa.start()
     assert wait_for(lambda: "Pulizia memoria di Chromium" in caplog.text, 40), "pulizia non eseguita"
     assert wa.chats(), "WhatsApp Web funziona dopo la pulizia"
+
+
+def test_voice_play_when_row_is_redrawn(tmp_path, fake_playwright):
+    """WhatsApp Web ridisegna la riga dopo lo scorrimento: il segno per Playwright sparisce
+    e il clic va fatto dalla pagina (prima si ripiegava sul download)."""
+    wa = browser_mod.BrowserWhatsApp(Config(data_dir=tmp_path))
+    wa.start()
+    assert wait_for(lambda: wa._ready), "pagina non pronta"
+    wa._run_js("""() => { new MutationObserver(ms => { for (const m of ms)
+        if (m.attributeName === 'data-wamcp-play' && m.target.hasAttribute('data-wamcp-play'))
+          m.target.removeAttribute('data-wamcp-play'); })
+      .observe(document.body, { attributes: true, subtree: true }); window._played = 0; }""")
+    assert wa.fetch_audio("393331112222@s.whatsapp.net", "V2")[0] == b"OggS" + bytes([105])
+    assert wa._run_js("() => window._played") == 1, "il play non è stato premuto"

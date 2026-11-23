@@ -221,7 +221,9 @@ AUDIO_JS = "async ([jid, key]) => { try {" + _HELPERS_JS + r"""
 # Vocale "ascoltato" come farebbe una persona: nella chat aperta trova il messaggio,
 # segna il suo pulsante play (lo preme poi Playwright con un clic vero). Un aggancio a
 # HTMLMediaElement.play registra il lettore audio che WhatsApp Web fa partire.
-PLAY_VOICE_JS = r"""async ([key]) => {
+# jsClick=true: il clic lo fa la pagina (ripiego se nel frattempo WhatsApp Web ha
+# ridisegnato la riga e il segno per Playwright è sparito).
+PLAY_VOICE_JS = r"""async ([key, jsClick]) => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   if (!window.__wamcpPlayHook) {
     window.__wamcpPlayHook = true;
@@ -272,8 +274,15 @@ PLAY_VOICE_JS = r"""async ([key]) => {
       + [...el.children].map(c => skel(c, d + 1)).join('');
     return { error: 'pulsante play non trovato', skeleton: skel(row, 0).slice(0, 2500) };
   }
-  btn.setAttribute('data-wamcp-play', '1');
   window.__wamcpPlayed = [];
+  if (jsClick) {
+    const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+      btn.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t,
+        { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, view: window }));
+    return { ok: true, kind, clicked: true };
+  }
+  btn.setAttribute('data-wamcp-play', '1');
   return { ok: true, kind };
 }"""
 
@@ -908,17 +917,28 @@ class BrowserWhatsApp:
             page = self._page
             await self._open_chat_ui(page, jid, name)
             for _ in range(2):
-                res = await page.evaluate(PLAY_VOICE_JS, [key]) or {}
+                await self._dismiss_dialogs(page)
+                res = await page.evaluate(PLAY_VOICE_JS, [key, False]) or {}
                 if res.get("error"):
                     if res.get("skeleton"):
                         log.info("Riga del vocale senza pulsante play riconoscibile: %s", res["skeleton"])
                     raise RuntimeError(res["error"])
-                await self._dismiss_dialogs(page)
+                # Dopo lo scorrimento WhatsApp Web può ridisegnare la riga (e perdere il segno):
+                # si aspetta che si fermi e si segna di nuovo, subito prima del clic.
+                await page.wait_for_timeout(400)
+                res = await page.evaluate(PLAY_VOICE_JS, [key, False]) or res
                 target = page.locator("[data-wamcp-play='1']").first
                 try:
-                    await target.click(timeout=3000)
-                except Exception:  # noqa: BLE001  (qualcosa copre il pulsante: clic forzato)
-                    await target.click(timeout=3000, force=True)
+                    await target.click(timeout=2000)
+                except Exception:  # noqa: BLE001
+                    try:  # coperto da qualcosa: clic forzato
+                        await target.click(timeout=1500, force=True)
+                    except Exception as e:  # noqa: BLE001  (riga ridisegnata: clic dalla pagina)
+                        log.info("Clic sul play non riuscito (%s): lo faccio dalla pagina",
+                                 str(e).splitlines()[0][:80])
+                        res = await page.evaluate(PLAY_VOICE_JS, [key, True]) or {}
+                        if res.get("error"):
+                            raise RuntimeError(res["error"]) from None
                 if res.get("kind") != "download":
                     break
                 log.debug("Vocale non ancora scaricato: premuto download, poi play")
