@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.16
+
+- Corretto: all'avvio l'elenco di gruppi, comunità e contatti consentiti non veniva più
+  scritto nel log (il blocco era rimasto, per un'indentazione sbagliata, dopo il `return`
+  della chiusura per inattività e non veniva mai eseguito).
+
 ## 0.4.15
 
 - Play dei vocali: dopo lo scorrimento WhatsApp Web ridisegna la riga del messaggio e il

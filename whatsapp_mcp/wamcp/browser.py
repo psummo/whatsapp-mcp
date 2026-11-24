@@ -595,9 +595,9 @@ class BrowserWhatsApp:
                 await self._relieve_memory(page, verbose=reliefs <= 3)
             if ready and await self._idle_close():
                 return
-                if ready and not self._overview_done:
-                    self._overview_done = True
-                    asyncio.create_task(self._log_overview(page))
+            if ready and not self._overview_done:
+                self._overview_done = True
+                asyncio.create_task(self._log_overview(page))
             if not ready and not code_shown:
                 if self.cfg.phone_number and attempts < 2 and await page.query_selector("div[data-ref]"):
                     attempts += 1
