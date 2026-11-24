@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HA_OPTIONS = Path("/data/options.json")
+BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 
 # chiave interna -> variabile d'ambiente
 _ENV = {
@@ -17,6 +18,7 @@ _ENV = {
     "send_enabled": "SEND_ENABLED",
     "allowed_recipients": "ALLOWED_RECIPIENTS",
     "auto_allow_recent": "AUTO_ALLOW_RECENT",
+    "browser_engine": "BROWSER_ENGINE",
     "light_browser": "LIGHT_BROWSER",
     "browser_idle_minutes": "BROWSER_IDLE_MINUTES",
     "voice_transcription": "VOICE_TRANSCRIPTION",
@@ -60,6 +62,7 @@ class Config:
     allowed_recipients: frozenset[str] = field(default_factory=frozenset)
     auto_allow_recent: int = 10  # ultime N chat singole con contatti in rubrica; 0 = spento
     max_sends_per_hour: int = 5
+    browser_engine: str = "chromium"  # chromium | firefox | webkit (solo motore browser)
     light_browser: bool = True  # Chromium alleggerito (niente immagini, meno memoria)
     browser_idle_minutes: int = 0  # chiude WhatsApp Web dopo N minuti senza richieste; 0 = mai
     # Trascrizione locale dei vocali con whisper.cpp (solo motore browser)
@@ -126,6 +129,8 @@ def load_config(env: dict[str, str] | None = None, options_file: Path = HA_OPTIO
             r for r in (normalize_recipient(x) for x in _to_list(raw.get("allowed_recipients"))) if r
         ),
         auto_allow_recent=_to_int(raw.get("auto_allow_recent"), d.auto_allow_recent, 0, 50),
+        browser_engine=(engine if (engine := str(raw.get("browser_engine") or d.browser_engine).strip().lower())
+                        in BROWSER_ENGINES else d.browser_engine),
         light_browser=_to_bool(raw.get("light_browser", d.light_browser)),
         browser_idle_minutes=_to_int(raw.get("browser_idle_minutes"), d.browser_idle_minutes, 0, 1440),
         voice_transcription=_to_bool(raw.get("voice_transcription", d.voice_transcription)),

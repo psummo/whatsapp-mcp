@@ -89,6 +89,7 @@ chiede), `listen_voice` (seguito dei vocali trascritti), `prepare_message` +
 | `send_enabled` | `true` | `false` = solo lettura |
 | `allowed_recipients` | `[]` | Numeri (`39333…`) o gruppi (`…@g.us`) |
 | `auto_allow_recent` | `10` | Ultime N chat con persone in rubrica, consentite in automatico (0 = spento) |
+| `browser_engine` | `chromium` | Browser che fa girare WhatsApp Web: `chromium`, `firefox` o `webkit`, per confrontarne la RAM (il rapporto di memoria nel log e nella pagina dell'add-on vale per tutti). Ogni motore ha il suo profilo: cambiandolo va rifatto l'abbinamento. Pulizia periodica della memoria e metriche JavaScript solo con Chromium. Se il motore scelto non è installato nell'immagine si usa Chromium (lo dice il log) |
 | `light_browser` | `true` | Chromium alleggerito: niente immagini e modalità a basse risorse (meno RAM). Disattivalo se il QR non compare o WhatsApp Web si comporta male |
 | `browser_idle_minutes` | `0` | Chiude Chromium dopo N minuti senza richieste per liberare RAM (circa 600 MB). L'account resta collegato; alla richiesta successiva WhatsApp Web si riapre da solo (circa un minuto di attesa). `0` = sempre aperto |
 | `max_sends_per_hour` | `5` | Limite di invii |

@@ -14,9 +14,12 @@ configuration:
   auto_allow_recent:
     name: Contatti recenti consentiti
     description: Le ultime N chat singole con persone in rubrica possono ricevere messaggi (0 = spento). I gruppi vanno messi in allowed_recipients.
+  browser_engine:
+    name: Motore del browser
+    description: Browser che fa girare WhatsApp Web (chromium, firefox o webkit), per confrontarne la RAM. Ogni motore ha il suo profilo, quindi cambiandolo va rifatto l'abbinamento (QR o codice). Se il motore scelto non è installato si usa Chromium.
   light_browser:
     name: Browser alleggerito
-    description: Chromium senza immagini e in modalità a basse risorse (meno RAM).
+    description: Browser senza immagini e in modalità a basse risorse (meno RAM). Con Firefox blocca le immagini; con WebKit non ha effetto.
   browser_idle_minutes:
     name: Chiudi WhatsApp Web dopo (minuti)
     description: Chiude Chromium dopo N minuti senza richieste per liberare RAM (circa 600 MB); l'account resta collegato e WhatsApp Web si riapre da solo alla richiesta successiva (circa un minuto di attesa). 0 = sempre aperto.

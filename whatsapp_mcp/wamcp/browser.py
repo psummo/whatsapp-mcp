@@ -1,4 +1,5 @@
-"""Motore alternativo: WhatsApp Web in Chromium headless, guidato da Playwright.
+"""Motore alternativo: WhatsApp Web in un browser headless (Chromium, Firefox o
+WebKit, opzione browser_engine), guidato da Playwright.
 
 Usa il client web ufficiale invece di una libreria di protocollo.
 - Lettura dal vivo, solo quando uno strumento viene chiamato: legge le
@@ -69,6 +70,38 @@ LIGHT_ARGS = [
     "InterestFeedContentSuggestions,CalculateNativeWinOcclusion,"
     "IsolateOrigins,site-per-process,SpareRendererForSitePerProcess",
 ]
+# Firefox: preferenze per stare leggero (equivalenti di CHROMIUM_ARGS / LIGHT_ARGS).
+FIREFOX_PREFS = {
+    # Un solo processo per le pagine e niente isolamento per sito (Fission): c'e' una scheda sola.
+    "dom.ipc.processCount": 1,
+    "dom.ipc.processCount.webIsolated": 1,
+    "fission.autostart": False,
+    "dom.ipc.processPrelaunch.enabled": False,
+    "browser.tabs.remote.separatePrivilegedContentProcess": False,
+    # Cache in memoria piccola, niente cronologia delle pagine precedenti.
+    "browser.cache.memory.capacity": 16384,
+    "browser.sessionhistory.max_total_viewers": 0,
+    "browser.sessionstore.max_tabs_undo": 0,
+    # Niente servizi di sfondo, telemetria e aggiornamenti.
+    "datareporting.healthreport.uploadEnabled": False,
+    "toolkit.telemetry.enabled": False,
+    "app.update.enabled": False,
+    "extensions.update.enabled": False,
+    "browser.safebrowsing.malware.enabled": False,
+    "browser.safebrowsing.phishing.enabled": False,
+    "network.prefetch-next": False,
+    "network.dns.disablePrefetch": True,
+    "dom.webnotifications.enabled": False,
+    # I vocali devono poter partire (il clic sul play a volte lo fa la pagina) ma senza suono.
+    "media.autoplay.default": 0,
+    "media.volume_scale": "0.0",
+}
+FIREFOX_LIGHT_PREFS = {"permissions.default.image": 2}  # niente immagini
+# WhatsApp Web supporta Safari ma non "WebKit su Linux": ci si presenta come Safari su macOS.
+SAFARI_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/18.1 Safari/605.1.15"
+)
 MEM_LOG_FIRST = 600  # primo rapporto sulla memoria 10 minuti dopo l'avvio
 MEM_LOG_EVERY = 1800  # poi ogni 30 minuti
 # Pulizia della memoria (GC + "memoria critica" a Chromium, che svuota le sue cache):
@@ -498,6 +531,7 @@ class BrowserWhatsApp:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._page = None
         self._ready = False
+        self._engine = cfg.browser_engine  # motore in uso (chromium se quello scelto manca)
         self._overview_done = False
         self._send_lock: asyncio.Lock | None = None
         # Chiusura di WhatsApp Web a riposo (browser_idle_minutes): l'account resta collegato.
@@ -543,17 +577,8 @@ class BrowserWhatsApp:
         from playwright.async_api import async_playwright
 
         self._send_lock = asyncio.Lock()
-        profile = self.cfg.data_dir / "browser"
-        profile.mkdir(parents=True, exist_ok=True)
         async with async_playwright() as p:
-            ctx = await p.chromium.launch_persistent_context(
-                str(profile),
-                headless=True,
-                user_agent=USER_AGENT,
-                locale="en-US",
-                viewport=VIEWPORT,
-                args=CHROMIUM_ARGS + (LIGHT_ARGS if self.cfg.light_browser else []),
-            )
+            ctx = await self._launch(p)
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             for extra in ctx.pages[1:]:  # schede in più (es. ripristinate dal profilo)
                 await extra.close()
@@ -564,6 +589,37 @@ class BrowserWhatsApp:
             await self._watch(page)
             self._page = None
             await ctx.close()  # chiusura ordinata: il profilo (sessione) resta su disco
+
+    async def _launch(self, p):
+        """Avvia il motore scelto (browser_engine). Se nell'immagine manca, ripiega su Chromium."""
+        engine = self.cfg.browser_engine
+        try:
+            ctx = await self._launch_engine(p, engine)
+        except Exception as e:  # noqa: BLE001
+            if engine == "chromium" or "Executable doesn't exist" not in str(e):
+                raise
+            log.error("Motore %s non installato in questo add-on: uso Chromium", engine)
+            engine = "chromium"
+            ctx = await self._launch_engine(p, engine)
+        self._engine = engine
+        log.info("Motore del browser: %s", engine)
+        return ctx
+
+    async def _launch_engine(self, p, engine: str):
+        light = self.cfg.light_browser
+        # Profilo separato per motore (non sono compatibili): cambiando motore va rifatto
+        # l'abbinamento. Chromium tiene la cartella storica.
+        profile = self.cfg.data_dir / ("browser" if engine == "chromium" else f"browser-{engine}")
+        profile.mkdir(parents=True, exist_ok=True)
+        common = {"headless": True, "locale": "en-US", "viewport": VIEWPORT}
+        if engine == "firefox":
+            prefs = FIREFOX_PREFS | (FIREFOX_LIGHT_PREFS if light else {})
+            return await p.firefox.launch_persistent_context(str(profile), firefox_user_prefs=prefs, **common)
+        if engine == "webkit":
+            return await p.webkit.launch_persistent_context(str(profile), user_agent=SAFARI_USER_AGENT, **common)
+        return await p.chromium.launch_persistent_context(
+            str(profile), user_agent=USER_AGENT,
+            args=CHROMIUM_ARGS + (LIGHT_ARGS if light else []), **common)
 
     async def _watch(self, page) -> None:
         """Gestisce l'abbinamento e controlla che la pagina resti viva."""
@@ -587,7 +643,7 @@ class BrowserWhatsApp:
                 if ready:
                     self._waking = False
                 log.info("Connesso a WhatsApp Web" if ready else "WhatsApp Web non pronto")
-            if ready and not next_relief:
+            if ready and not next_relief and self._engine == "chromium":  # usa CDP: solo Chromium
                 next_relief = time.time() + RELIEF_FIRST
             if ready and next_relief and time.time() >= next_relief:
                 next_relief = time.time() + RELIEF_EVERY
@@ -705,6 +761,8 @@ class BrowserWhatsApp:
         except Exception as e:  # noqa: BLE001
             log.debug("Contenuto di Chromium non disponibile: %s", e)
         try:
+            if self._engine != "chromium":  # le metriche vengono da CDP, che c'e' solo in Chromium
+                raise RuntimeError("CDP solo con Chromium")
             cdp = await page.context.new_cdp_session(page)
             await cdp.send("Performance.enable")
             metrics = {m["name"]: m["value"] for m in (await cdp.send("Performance.getMetrics"))["metrics"]}

@@ -1,4 +1,5 @@
 """Dove va la memoria dell'add-on: processi (da /proc) e pagina di WhatsApp Web.
+Riconosce i processi di Chromium, Firefox e WebKit.
 
 Usa PSS (memoria proporzionale: le pagine condivise tra processi Chromium sono
 divise tra loro), così la somma corrisponde all'occupazione reale; riporta anche
@@ -30,6 +31,16 @@ def classify(cmdline: list[str]) -> str:
         return "conversione audio"
     if exe.startswith("python") or "whatsapp-mcp" in " ".join(cmdline):
         return "server Python"
+    if exe in ("firefox", "firefox-bin"):
+        if "-contentproc" not in cmdline:
+            return "Firefox: processo principale"
+        kind = cmdline[-1]  # tipo del processo figlio: tab, rdd, socket, utility, ...
+        return "Firefox: pagine (tab)" if kind == "tab" else f"Firefox: {kind}"
+    if exe in ("MiniBrowser", "pw_run.sh"):
+        return "WebKit: processo principale"
+    if exe.startswith(("WPE", "WebKit")):  # WPEWebProcess, WPENetworkProcess, ...
+        name = exe.removeprefix("WPE").removeprefix("WebKit").removesuffix("Process") or exe
+        return "WebKit: pagine" if name == "Web" else f"WebKit: {name}"
     if exe == "node" or "playwright" in args and "chrom" not in exe:
         return "driver Playwright (node)"
     if "chrom" in exe or "headless_shell" in exe:

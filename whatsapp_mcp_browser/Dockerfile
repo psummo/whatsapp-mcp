@@ -37,6 +37,13 @@ COPY wamcp ./wamcp
 RUN pip install ".[browser]" \
  && playwright install --with-deps chromium \
  && rm -rf /var/lib/apt/lists/*
+# Motori alternativi (opzione browser_engine). Non bloccano la build: se uno non si
+# installa su questa piattaforma, all'avvio l'add-on lo segnala nel log e usa Chromium.
+RUN playwright install --with-deps firefox \
+      || echo "ATTENZIONE: Firefox non installato, browser_engine=firefox usera' Chromium"; \
+    playwright install --with-deps webkit \
+      || echo "ATTENZIONE: WebKit non installato, browser_engine=webkit usera' Chromium"; \
+    rm -rf /var/lib/apt/lists/*
 
 VOLUME /data
 EXPOSE 8099

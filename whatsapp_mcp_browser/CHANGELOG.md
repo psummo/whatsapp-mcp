@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.17
+
+- Nuova opzione `browser_engine`: WhatsApp Web può girare in Chromium (predefinito),
+  Firefox o WebKit, per confrontare la RAM sullo stesso Raspberry.
+  - Firefox: un solo processo per le pagine, niente isolamento per sito, cache piccola,
+    niente servizi di sfondo; con `light_browser` anche senza immagini.
+  - WebKit (WPE): si presenta come Safari su macOS, perché WhatsApp Web non accetta
+    WebKit su Linux. Su Linux l'audio è più limitato: i vocali vanno provati.
+  - Ogni motore ha il suo profilo (`/data/browser-firefox`, `/data/browser-webkit`):
+    cambiando motore va rifatto l'abbinamento; il profilo di Chromium resta dov'era.
+  - Pulizia periodica della memoria e metriche JavaScript usano CDP, quindi solo Chromium.
+  - Il rapporto sulla memoria riconosce i processi di Firefox e WebKit.
+  - Se il motore scelto non è nell'immagine (installazione fallita sulla piattaforma)
+    l'add-on lo scrive nel log e usa Chromium. L'immagine è più grande e la build
+    più lunga, perché contiene tutti e tre i browser.
+
 ## 0.4.16
 
 - Corretto: all'avvio l'elenco di gruppi, comunità e contatti consentiti non veniva più

@@ -375,6 +375,16 @@ def test_classify_processes():
         == "Chromium: servizio NetworkService"
     assert classify(["/usr/local/bin/whisper-cli", "-m", "x"]) == "whisper (trascrizione)"
     assert classify(["/ms-playwright/driver/node", "cli.js", "run-driver"]) == "driver Playwright (node)"
+    ff = "/ms-playwright/firefox-1490/firefox/firefox"
+    assert classify([ff, "-no-remote", "-profile", "/tmp/playwright_firefoxdev_profile-x"]) \
+        == "Firefox: processo principale"
+    assert classify([ff, "-contentproc", "-childID", "1", "-isForBrowser", "12", "true", "tab"]) \
+        == "Firefox: pagine (tab)"
+    assert classify([ff, "-contentproc", "12", "true", "rdd"]) == "Firefox: rdd"
+    assert classify(["/ms-playwright/webkit-2/minibrowser-wpe/bin/MiniBrowser", "--automation"]) \
+        == "WebKit: processo principale"
+    assert classify(["/ms-playwright/webkit-2/minibrowser-wpe/lib/WPEWebProcess", "7"]) == "WebKit: pagine"
+    assert classify(["/x/WPENetworkProcess", "8"]) == "WebKit: Network"
 
 
 def test_stats_page_only_from_ingress(tmp_path):

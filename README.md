@@ -100,6 +100,7 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 | `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Numeri o gruppi (`…@g.us`); vuoto = nessun invio |
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
 | `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; i gruppi no) |
+| `BROWSER_ENGINE` / `browser_engine` | `chromium` | Solo motore browser: `chromium`, `firefox` o `webkit` (profilo separato per ciascuno: cambiandolo va rifatto l'abbinamento) |
 | `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse |
 | `BROWSER_IDLE_MINUTES` / `browser_idle_minutes` | `0` | Solo browser: chiude Chromium dopo N minuti senza richieste (l'account resta collegato, si riapre alla richiesta successiva); 0 = mai |
 | `VOICE_TRANSCRIPTION` / `voice_transcription` | `false` | Solo browser: trascrive i vocali in locale con whisper.cpp |

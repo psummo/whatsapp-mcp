@@ -86,3 +86,11 @@ def test_describe_chats_communities():
 def test_light_browser_option():
     assert load_config({"MCP_TOKEN": "x" * 30}, Path("/nonexistent")).light_browser is True
     assert load_config({"MCP_TOKEN": "x" * 30, "LIGHT_BROWSER": "false"}, Path("/nonexistent")).light_browser is False
+
+
+def test_browser_engine_option():
+    base = {"MCP_TOKEN": "x" * 30}
+    assert load_config(base, Path("/nonexistent")).browser_engine == "chromium"
+    assert load_config(base | {"BROWSER_ENGINE": "Firefox"}, Path("/nonexistent")).browser_engine == "firefox"
+    assert load_config(base | {"BROWSER_ENGINE": "webkit"}, Path("/nonexistent")).browser_engine == "webkit"
+    assert load_config(base | {"BROWSER_ENGINE": "opera"}, Path("/nonexistent")).browser_engine == "chromium"
