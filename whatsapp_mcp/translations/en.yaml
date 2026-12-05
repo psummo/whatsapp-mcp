@@ -10,10 +10,13 @@ configuration:
     description: Se disattivato, il server espone solo strumenti di lettura.
   allowed_recipients:
     name: Destinatari consentiti
-    description: Numeri (393331234567) o id di gruppo (...@g.us) a cui si può scrivere. Lista vuota = nessun invio.
+    description: Numeri (393331234567) o id di gruppo (...@g.us) a cui si può sempre scrivere. Facoltativo: può restare vuoto se bastano i contatti e i gruppi recenti.
   auto_allow_recent:
     name: Contatti recenti consentiti
-    description: Le ultime N chat singole con persone in rubrica possono ricevere messaggi (0 = spento). I gruppi vanno messi in allowed_recipients.
+    description: Le ultime N chat singole con persone in rubrica possono ricevere messaggi (0 = spento). Per i gruppi c'è l'opzione successiva.
+  auto_allow_recent_groups:
+    name: Gruppi recenti consentiti
+    description: Gli ultimi N gruppi con attività possono ricevere messaggi senza metterne l'id in allowed_recipients (0 = spento). Contano anche i sottogruppi delle comunità; esclusi bacheche e gruppi dove scrivono solo gli admin. Attenzione, chi ti aggiunge a un gruppo nuovo lo fa entrare tra i recenti.
   browser_engine:
     name: Motore del browser
     description: Browser che fa girare WhatsApp Web (chromium, firefox o webkit), per confrontarne la RAM. Ogni motore ha il suo profilo, quindi cambiandolo va rifatto l'abbinamento (QR o codice). Se il motore scelto non è installato si usa Chromium.

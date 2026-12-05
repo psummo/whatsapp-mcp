@@ -37,7 +37,8 @@ def main() -> None:
 
     if len(cfg.mcp_token) < 24:
         sys.exit("MCP_TOKEN mancante o troppo corto (minimo 24 caratteri casuali).")
-    if cfg.send_enabled and not cfg.allowed_recipients and cfg.auto_allow_recent <= 0:
+    if (cfg.send_enabled and not cfg.allowed_recipients
+            and cfg.auto_allow_recent <= 0 and cfg.auto_allow_recent_groups <= 0):
         log.warning("Nessun destinatario consentito: l'invio è di fatto disattivato.")
 
     if cfg.backend == "browser":
@@ -65,8 +66,9 @@ def main() -> None:
                      cfg.whisper_model, cfg.whisper_threads, cfg.voice_language, cfg.voice_max_seconds)
 
     log.info(
-        "Server MCP su %s:%d/mcp, destinatari in lista: %d, contatti recenti automatici: %d",
-        cfg.host, cfg.port, len(cfg.allowed_recipients), cfg.auto_allow_recent,
+        "Server MCP su %s:%d/mcp, destinatari in lista: %d, contatti recenti automatici: %d, "
+        "gruppi recenti automatici: %d",
+        cfg.host, cfg.port, len(cfg.allowed_recipients), cfg.auto_allow_recent, cfg.auto_allow_recent_groups,
     )
     uvicorn.run(build_app(cfg, source, wa), host=cfg.host, port=cfg.port, log_level="warning")
 

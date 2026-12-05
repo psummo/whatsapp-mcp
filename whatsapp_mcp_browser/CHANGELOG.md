@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.18
+
+- Nuova opzione `auto_allow_recent_groups` (default 0 = spento): gli ultimi N gruppi
+  con attività possono ricevere messaggi senza metterne l'id in `allowed_recipients`.
+  Contano anche i sottogruppi delle comunità; restano esclusi i contenitori delle
+  comunità, le bacheche e i gruppi dove scrivono solo gli admin. Bozza + conferma e
+  limite di invii all'ora restano invariati.
+- `allowed_recipients` ora è facoltativa anche nello schema dell'add-on: può mancare o
+  restare vuota se bastano i contatti e i gruppi recenti.
+- Il log all'avvio elenca anche i gruppi consentiti in automatico.
+
 ## 0.4.17
 
 - Nuova opzione `browser_engine`: WhatsApp Web può girare in Chromium (predefinito),

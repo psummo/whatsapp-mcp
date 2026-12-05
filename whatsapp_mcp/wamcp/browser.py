@@ -491,8 +491,15 @@ def describe_chats(cfg: Config, raw: list[dict], max_groups: int = 40) -> str:
             "  (nessuno: WhatsApp Web non indica quali chat sono in rubrica)"]
     else:
         lines.append("Consenso automatico dei contatti recenti: spento.")
+    ng = cfg.auto_allow_recent_groups
+    if ng > 0:
+        recent_groups = [c for c in chats if communities.writable_group(c)][:ng]
+        lines.append(f"Gruppi consentiti in automatico (ultimi {ng}):")
+        lines += [f"  - {c['name'] or '?'}  →  {c['jid']}" for c in recent_groups] or ["  (nessuno)"]
+    else:
+        lines.append("Consenso automatico dei gruppi recenti: spento (auto_allow_recent_groups = 0).")
     lines.append(f"Gruppi e comunità, dal più recente (max {max_groups}); "
-                 "per scrivere in uno copia l'id in allowed_recipients:")
+                 "per scrivere sempre in uno copia l'id in allowed_recipients:")
 
     def when(c: dict) -> str:
         return time.strftime("%d/%m %H:%M", time.localtime(c["last_ts"])) if c["last_ts"] else "-"

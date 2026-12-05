@@ -22,9 +22,15 @@ tuoi messaggi WhatsApp e, con regole precise, di inviarne. Usa
      Il codice di abbinamento dall'interfaccia web è meno affidabile.
    - `auto_allow_recent`: le ultime N chat singole con persone in rubrica
      (default 10) possono ricevere messaggi. 0 = solo la lista.
-   - `allowed_recipients`: numeri e **gruppi** a cui scrivere sempre. I
-     gruppi non rientrano mai nel consenso automatico: nome e id di
-     ciascuno sono nel log all'avvio.
+   - `auto_allow_recent_groups`: gli ultimi N gruppi con attività
+     (default 0 = spento) possono ricevere messaggi senza copiarne l'id.
+     Contano anche i sottogruppi delle comunità (nominando la comunità si
+     scrive nel sottogruppo principale); esclusi bacheche e gruppi dove
+     scrivono solo gli admin. Chi ti aggiunge a un gruppo nuovo lo fa
+     entrare tra i recenti: tieni N basso.
+   - `allowed_recipients` (facoltativo): numeri e gruppi a cui scrivere
+     **sempre**, anche se non recenti. Può restare vuoto. Nome e id di
+     ogni gruppo sono nel log all'avvio.
 2. Avvia l'add-on: la prima installazione costruisce l'immagine e scarica
    Chromium, può richiedere 20-30 minuti su un Raspberry Pi.
 3. Apri il **Log**: compare un QR. Sul telefono: **WhatsApp → Dispositivi
@@ -87,8 +93,9 @@ chiede), `listen_voice` (seguito dei vocali trascritti), `prepare_message` +
 | `mcp_token` | | Segreto obbligatorio, minimo 24 caratteri |
 | `phone_number` | | Solo per tentare l'abbinamento con codice |
 | `send_enabled` | `true` | `false` = solo lettura |
-| `allowed_recipients` | `[]` | Numeri (`39333…`) o gruppi (`…@g.us`) |
+| `allowed_recipients` | `[]` | Facoltativo: numeri (`39333…`) o gruppi (`…@g.us`) sempre consentiti |
 | `auto_allow_recent` | `10` | Ultime N chat con persone in rubrica, consentite in automatico (0 = spento) |
+| `auto_allow_recent_groups` | `0` | Ultimi N gruppi in cui si può scrivere, consentiti in automatico (0 = spento) |
 | `browser_engine` | `chromium` | Browser che fa girare WhatsApp Web: `chromium`, `firefox` o `webkit`, per confrontarne la RAM (il rapporto di memoria nel log e nella pagina dell'add-on vale per tutti). Ogni motore ha il suo profilo: cambiandolo va rifatto l'abbinamento. Pulizia periodica della memoria e metriche JavaScript solo con Chromium. Se il motore scelto non è installato nell'immagine si usa Chromium (lo dice il log) |
 | `light_browser` | `true` | Chromium alleggerito: niente immagini e modalità a basse risorse (meno RAM). Disattivalo se il QR non compare o WhatsApp Web si comporta male |
 | `browser_idle_minutes` | `0` | Chiude Chromium dopo N minuti senza richieste per liberare RAM (circa 600 MB). L'account resta collegato; alla richiesta successiva WhatsApp Web si riapre da solo (circa un minuto di attesa). `0` = sempre aperto |

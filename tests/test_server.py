@@ -277,6 +277,42 @@ def test_auto_allow_recent_known_contacts_only(tmp_path):
     assert SendPolicy(manual, LiveSource()).allowed("120363@g.us")
 
 
+def test_auto_allow_recent_groups(tmp_path):
+    from wamcp.server import SendPolicy
+
+    class Groups(LiveSource):
+        def chats(self):
+            base = {"is_group": True, "unread": 0, "archived": False, "known": False}
+            return [dict(base, jid="1@g.us", name="Comunità", last_ts=100, community_root=True),
+                    dict(base, jid="2@g.us", name="Bacheca", last_ts=99, bacheca=True, announce=True),
+                    dict(base, jid="3@g.us", name="Solo admin", last_ts=98, announce=True),
+                    dict(base, jid="4@g.us", name="Sottogruppo", last_ts=97, community="1@g.us"),
+                    dict(base, jid="5@g.us", name="Famiglia", last_ts=96),
+                    dict(base, jid="6@g.us", name="Vecchio", last_ts=95),
+                    dict(base, jid="7@g.us", name="Archiviato", last_ts=200, archived=True)]
+
+    pol = SendPolicy(Config(mcp_token=TOKEN, data_dir=tmp_path, auto_allow_recent_groups=2), Groups())
+    assert pol.recent_groups() == {"4@g.us", "5@g.us"}
+    assert pol.allowed("4@g.us") and pol.allowed("5@g.us")
+    assert not any(pol.allowed(j) for j in ("1@g.us", "2@g.us", "3@g.us", "6@g.us", "7@g.us"))
+    # spento di default: i gruppi solo a mano
+    assert not SendPolicy(Config(mcp_token=TOKEN, data_dir=tmp_path), Groups()).allowed("5@g.us")
+    # i contatti recenti non contano i gruppi e viceversa
+    both = SendPolicy(Config(mcp_token=TOKEN, data_dir=tmp_path, auto_allow_recent=10,
+                             auto_allow_recent_groups=1), LiveSource())
+    assert both.allowed(MARIO) and both.allowed("120363@g.us")
+    assert not SendPolicy(Config(mcp_token=TOKEN, data_dir=tmp_path, send_enabled=False,
+                                 auto_allow_recent_groups=5), Groups()).allowed("5@g.us")
+
+
+def test_allowed_recipients_optional(tmp_path):
+    opts = tmp_path / "options.json"
+    opts.write_text(json.dumps({"mcp_token": TOKEN, "auto_allow_recent_groups": 3}))
+    cfg = load_config(env={}, options_file=opts)
+    assert cfg.allowed_recipients == frozenset() and cfg.auto_allow_recent_groups == 3
+    assert load_config(env={"AUTO_ALLOW_RECENT_GROUPS": "99"}, options_file=opts).auto_allow_recent_groups == 50
+
+
 def test_qr_page_requires_token(tmp_path):
     import asyncio
 

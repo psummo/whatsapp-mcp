@@ -12,6 +12,13 @@ import re
 from dataclasses import dataclass, field
 
 
+def writable_group(chat: dict) -> bool:
+    """Gruppo in cui si può scrivere: niente contenitori di comunità, bacheche o gruppi
+    dove scrivono solo gli admin."""
+    return (bool(chat.get("is_group")) and not chat.get("community_root")
+            and not chat.get("bacheca") and not chat.get("announce"))
+
+
 @dataclass
 class Community:
     jid: str  # id del contenitore

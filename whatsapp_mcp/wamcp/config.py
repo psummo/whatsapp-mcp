@@ -18,6 +18,7 @@ _ENV = {
     "send_enabled": "SEND_ENABLED",
     "allowed_recipients": "ALLOWED_RECIPIENTS",
     "auto_allow_recent": "AUTO_ALLOW_RECENT",
+    "auto_allow_recent_groups": "AUTO_ALLOW_RECENT_GROUPS",
     "browser_engine": "BROWSER_ENGINE",
     "light_browser": "LIGHT_BROWSER",
     "browser_idle_minutes": "BROWSER_IDLE_MINUTES",
@@ -61,6 +62,7 @@ class Config:
     send_enabled: bool = True
     allowed_recipients: frozenset[str] = field(default_factory=frozenset)
     auto_allow_recent: int = 10  # ultime N chat singole con contatti in rubrica; 0 = spento
+    auto_allow_recent_groups: int = 0  # ultimi N gruppi in cui si può scrivere; 0 = spento
     max_sends_per_hour: int = 5
     browser_engine: str = "chromium"  # chromium | firefox | webkit (solo motore browser)
     light_browser: bool = True  # Chromium alleggerito (niente immagini, meno memoria)
@@ -129,6 +131,7 @@ def load_config(env: dict[str, str] | None = None, options_file: Path = HA_OPTIO
             r for r in (normalize_recipient(x) for x in _to_list(raw.get("allowed_recipients"))) if r
         ),
         auto_allow_recent=_to_int(raw.get("auto_allow_recent"), d.auto_allow_recent, 0, 50),
+        auto_allow_recent_groups=_to_int(raw.get("auto_allow_recent_groups"), d.auto_allow_recent_groups, 0, 50),
         browser_engine=(engine if (engine := str(raw.get("browser_engine") or d.browser_engine).strip().lower())
                         in BROWSER_ENGINES else d.browser_engine),
         light_browser=_to_bool(raw.get("light_browser", d.light_browser)),

@@ -214,7 +214,7 @@ class SendPolicy:
     def __init__(self, cfg: Config, source: "Source | None" = None):
         self.cfg = cfg
         self.source = source
-        self._recent: tuple[float, frozenset[str]] = (0.0, frozenset())
+        self._recent: tuple[float, tuple[frozenset[str], frozenset[str]]] = (0.0, (frozenset(), frozenset()))
         self._drafts: dict[str, Draft] = {}
         self._sent: deque[float] = deque()
         # Bozze già usate (draft_id -> (ora, bozza)) e in invio: una conferma = un invio.
@@ -223,31 +223,46 @@ class SendPolicy:
         self._recent_texts: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
 
+    def _recent_chats(self) -> tuple[frozenset[str], frozenset[str]]:
+        """(contatti, gruppi) recenti consentiti in automatico, ricalcolati ogni 30 s."""
+        n_people, n_groups = self.cfg.auto_allow_recent, self.cfg.auto_allow_recent_groups
+        if (n_people <= 0 and n_groups <= 0) or self.source is None:
+            return frozenset(), frozenset()
+        at, cached = self._recent
+        if time.time() - at < 30:
+            return cached
+        try:
+            chats = sorted((c for c in self.source.chats() if not c.get("archived")),
+                           key=lambda c: c["last_ts"], reverse=True)
+            people = [c["jid"] for c in chats if not c["is_group"] and c.get("known")]
+            groups = [c["jid"] for c in chats if communities.writable_group(c)]
+            found = (frozenset(people[:max(n_people, 0)]), frozenset(groups[:max(n_groups, 0)]))
+        except Exception as e:  # noqa: BLE001
+            log.warning("Chat recenti non disponibili: %s", e)
+            found = (frozenset(), frozenset())
+        self._recent = (time.time(), found)
+        return found
+
     def recent_contacts(self) -> frozenset[str]:
         """Ultime N chat singole con contatti noti (rubrica): consentite in automatico.
 
         Gli sconosciuti non contano, anche se hanno appena scritto: altrimenti un
         messaggio malevolo basterebbe a rendere consentito il suo mittente.
         """
-        n = self.cfg.auto_allow_recent
-        if n <= 0 or self.source is None:
-            return frozenset()
-        at, cached = self._recent
-        if time.time() - at < 30:
-            return cached
-        try:
-            chats = [c for c in self.source.chats()
-                     if not c["is_group"] and c.get("known") and not c.get("archived")]
-            chats.sort(key=lambda c: c["last_ts"], reverse=True)
-            found = frozenset(c["jid"] for c in chats[:n])
-        except Exception as e:  # noqa: BLE001
-            log.warning("Chat recenti non disponibili: %s", e)
-            found = frozenset()
-        self._recent = (time.time(), found)
-        return found
+        return self._recent_chats()[0]
+
+    def recent_groups(self) -> frozenset[str]:
+        """Ultimi N gruppi (auto_allow_recent_groups) in cui si può scrivere: consentiti in
+        automatico. Esclusi contenitori di comunità, bacheche e gruppi dove scrivono solo gli admin."""
+        return self._recent_chats()[1]
 
     def allowed(self, jid: str) -> bool:
-        return self.cfg.send_enabled and (jid in self.cfg.allowed_recipients or jid in self.recent_contacts())
+        if not self.cfg.send_enabled:
+            return False
+        if jid in self.cfg.allowed_recipients:
+            return True
+        contacts, groups = self._recent_chats()
+        return jid in contacts or jid in groups
 
     def new_draft(self, jid: str, name: str, text: str, repeat: bool = False) -> str:
         with self._lock:
@@ -581,7 +596,8 @@ def build_mcp(cfg: Config, source: Source, sender: Sender) -> MCPServer:
         if not jid or not policy.allowed(jid):
             return (
                 f"'{sanitize(name)}' non è tra i destinatari consentiti. "
-                "L'utente può aggiungerlo nella configurazione (allowed_recipients). "
+                "L'utente può aggiungerlo nella configurazione (allowed_recipients, oppure alzare "
+                "auto_allow_recent / auto_allow_recent_groups). "
                 "Non c'è modo di aggiungerlo da qui: non provare a aggirare il blocco."
             )
         dup = policy.duplicate(jid, text)
