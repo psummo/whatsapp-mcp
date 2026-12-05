@@ -97,9 +97,10 @@ whatsapp-mcp                       # oppure WA_BACKEND=browser whatsapp-mcp
 |---|---|---|
 | `MCP_TOKEN` / `mcp_token` | | Segreto obbligatorio, minimo 24 caratteri |
 | `PHONE_NUMBER` / `phone_number` | | Il tuo numero, solo cifre, per l'abbinamento con codice |
-| `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Numeri o gruppi (`…@g.us`); vuoto = nessun invio |
+| `ALLOWED_RECIPIENTS` / `allowed_recipients` | vuoto | Facoltativo. Numeri o gruppi (`…@g.us`) sempre consentiti; vuoto = solo i recenti automatici (se anche quelli sono a 0, nessun invio) |
 | `SEND_ENABLED` / `send_enabled` | `true` | `false` = solo lettura |
-| `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; i gruppi no) |
+| `AUTO_ALLOW_RECENT` / `auto_allow_recent` | `10` | Ultime N chat singole con persone in rubrica, consentite in automatico (0 = spento; per i gruppi vedi sotto) |
+| `AUTO_ALLOW_RECENT_GROUPS` / `auto_allow_recent_groups` | `0` | Ultimi N gruppi in cui si può scrivere, consentiti in automatico (0 = spento). Contano i sottogruppi delle comunità; esclusi bacheche e gruppi dove scrivono solo gli admin |
 | `BROWSER_ENGINE` / `browser_engine` | `chromium` | Solo motore browser: `chromium`, `firefox` o `webkit` (profilo separato per ciascuno: cambiandolo va rifatto l'abbinamento) |
 | `LIGHT_BROWSER` / `light_browser` | `true` | Solo motore browser: Chromium senza immagini e in modalità basse risorse |
 | `BROWSER_IDLE_MINUTES` / `browser_idle_minutes` | `0` | Solo browser: chiude Chromium dopo N minuti senza richieste (l'account resta collegato, si riapre alla richiesta successiva); 0 = mai |

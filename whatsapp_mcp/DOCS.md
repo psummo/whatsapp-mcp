@@ -55,7 +55,9 @@ scade dopo qualche minuto: se non fai in tempo, riavvia l'add-on.
 | `phone_number` | | Numero per l'abbinamento con codice |
 | `mcp_token` | | Segreto obbligatorio, minimo 24 caratteri |
 | `send_enabled` | `true` | `false` = solo lettura |
-| `allowed_recipients` | `[]` | Numeri (`39333…`) o gruppi (`…@g.us`) |
+| `allowed_recipients` | `[]` | Facoltativo: numeri (`39333…`) o gruppi (`…@g.us`) sempre consentiti |
+| `auto_allow_recent` | `10` | Ultime N chat con persone in rubrica, consentite in automatico (0 = spento) |
+| `auto_allow_recent_groups` | `0` | Ultimi N gruppi, consentiti in automatico (0 = spento) |
 | `max_sends_per_hour` | `5` | Limite di invii |
 | `retention_days` | `7` | Cancella i messaggi più vecchi |
 | `max_messages_per_chat` | `300` | Messaggi conservati per chat |

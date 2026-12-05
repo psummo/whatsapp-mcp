@@ -21,6 +21,7 @@ options:
   send_enabled: true
   allowed_recipients: []
   auto_allow_recent: 10
+  auto_allow_recent_groups: 0
   max_sends_per_hour: 5
   retention_days: 7
   max_messages_per_chat: 300
@@ -30,8 +31,9 @@ schema:
   mcp_token: password
   send_enabled: bool
   allowed_recipients:
-    - str
+    - str?
   auto_allow_recent: int(0,50)
+  auto_allow_recent_groups: int(0,50)
   max_sends_per_hour: int(0,60)
   retention_days: int(1,90)
   max_messages_per_chat: int(10,5000)
